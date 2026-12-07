@@ -1,4 +1,4 @@
-# Thunderstore & Nexus Mods 中文化
+# 模组站工具箱
 
 把 Thunderstore 与 Nexus Mods 的**界面元素**翻成简体中文的脚本猫 / 油猴兼容 userscript（userscript）。
 
@@ -6,17 +6,44 @@
 
 - 词条（按站点各自去重，同一英文键跨页型只计一次）：**Thunderstore 572 键**（`dict` 合并去重 215 + 固定枚举表 `TS_ENUM_ZH` 398）+ **Nexus Mods 549 键**（`dict` 合并去重 501 + 上下文词表去重 118），按站点去重合计 **1121 键**（这只是两个站点各自去重后相加，**不是**跨站并集）；`scoped` 规则表内的同键按上下文重复生效，不另计入。**66 条**正则规则（Thunderstore 20 / Nexus 46）；Nexus 扩展覆盖游戏、合集、媒体、新闻、论坛、帮助、API 文档与账户固定 UI
 - Thunderstore 固定枚举独立成表：`const TS_ENUM_ZH = Object.freeze({…})`，**分区 55 + 分类 370 + 分组标题 4（Sections / Categories / Other filters / Filters）= 398 条**（当次 371 个社区逐个抓取后去重，见 `docs/evidence/thunderstore-communities-2026-11-16.md`），四条 scoped 规则共享这一张表、按 `<summary>` 标题锚定生效，不进全局字典
+- **默认分区 All（v1.0.9 新增）**：新进入 Thunderstore 社区首页 `/c/<社区>/` 或作者列表 `/c/<社区>/p/<作者>/` 且 URL 没有显式 `section` 时，用**一次** `location.replace` 只追加 `section=all`，让列表默认覆盖含 AI 的全部包。已有显式 `section`（含 `?section=` 空值、重复项）、其它查询值与 hash、包详情页、没有分区组的社区、其他站点一律不动；用户手选过或用前进/后退回来也不会被改写。详见 `docs/adr/0005-default-all-section.md`
 - 覆盖：`thunderstore.io`；Nexus Mods 根域及 `www`、`next`、`forums`、`help`、`api-docs`、`users` 一方子域路由
 - 产物：单文件 `dist/mods-zh.user.js`，无外部依赖、无网络请求；GM 接口只用 `GM_getValue/GM_setValue/GM_registerMenuCommand/GM_unregisterMenuCommand/GM_openInTab/unsafeWindow`（`unsafeWindow` 仅用于检测兼容读写页面标记）
-- 当前版本：`v1.0.8`
+- 当前版本：`v1.0.9`
 
 ## 安装
 
 | 渠道 | 地址 |
 | --- | --- |
 | Greasyfork（推荐） | https://greasyfork.org/zh-CN/scripts/601176 |
-| GitHub 直装 | `https://raw.githubusercontent.com/hawchou1995/mods-zh/main/dist/mods-zh.user.js` |
-| 源码仓库 | https://github.com/hawchou1995/mods-zh |
+| GitHub 直装 | `https://raw.githubusercontent.com/hawchou1995/modsite-toolbox/main/dist/mods-zh.user.js` |
+| 源码仓库 | https://github.com/hawchou1995/modsite-toolbox |
+
+## 仓库改名与更新地址（v1.0.9）
+
+本仓库改名为 `hawchou1995/modsite-toolbox`（脚本显示名 `模组站工具箱` / `Mod Site Toolbox`）。
+
+**保持不变**：`@namespace`（仍是 `https://github.com/hawchou1995/mods-zh`）、Greasyfork 脚本 id `601176`、
+产物文件名 `dist/mods-zh.user.js`、GM 存储键（`modsZh.enabled` / `modsZh.cleanup` / `modsZh.detectCompat`）、
+`@author` / `@license` / `@grant` / `@match`。只换 `@homepageURL` / `@supportURL` / `@downloadURL` / `@updateURL`
+的 slug。需要说清的一点：**不承诺**「旧安装升级时不会被当成另一个脚本」——ScriptCat 的安装身份依赖版本号与
+来源核对，这里能保证的只是 namespace / 脚本 ID / 文件名 / 存储键没变。
+
+发布前门禁（旧 raw 的可达性用 GET 验，**不用 301 当门禁**）：
+
+1. 加 cache-buster 后 GET 旧地址，要求 **HTTP 200**、正文里的 `@version` 与本版本一致，并比对产物 SHA256：
+
+   ```bash
+   curl -s "https://raw.githubusercontent.com/hawchou1995/mods-zh/main/dist/mods-zh.user.js?cb=$(date +%s)" \
+     | grep -m1 '@version'
+   ```
+
+   实测同类案例（如 `facebook/jest` 的旧 raw）是直接 200，301 不是必需路径，所以 301 不能作为发布门禁。
+2. 若旧 raw 断链（≥ 404）：**不要**留一个永久的新仓库名——先回滚改名、暂停发布，确认可达后再走一次。
+3. 已安装的 1.0.8 的 `@updateURL` 指向旧 slug，所以顺序是「**先改仓库名 → 校验旧 raw 可达 → 再推 1.0.9**」。
+4. Greasyfork 更新走站内 CDN `/scripts/601176/…`，与仓库改名无关；GF 项目上配置的源码地址若写的是旧 raw URL，
+   同样要走上面的 GET 校验。
+5. 本轮不把本机脚本管理器里的实例替换成候选版；升级由用户在发布后自然触发。
 
 ## 翻译边界
 
@@ -34,12 +61,12 @@
 装好后在油猴面板里对本脚本点右键，有三个**互相独立**的开关，各自持久化、互不替代：
 
 - **界面中文化：已开启 / 已关闭** —— 一键切回英文原文（原文逐字存于 WeakMap，关闭即还原），状态会记住
-- **广告净化：已开启 / 已关闭**（v1.0.8 新增）—— 只隐藏已取证的广告与营销条（Nexus 旧文件页 `.ads-holder` / `#billboard_*` / `#mpu_bottom` / `#nonPremiumBanner` / `#freeTrialBanner` / `#adBlockingBanner` 与新前端促销文本容器，Thunderstore 的 `.ad-container[data-cid^="nimbus-v2-"]` 与悬浮视频广告位）。实现方式是注入一张自有样式表 + 给命中的节点打标记属性，**不删除任何 React 节点**，关闭时样式表移除、属性逐条还原。默认开启
+- **广告净化：已开启 / 已关闭**（v1.0.8 新增）—— 只隐藏已取证的广告与营销条（Nexus 旧文件页 `.ads-holder` / `#billboard_*` / `#mpu_bottom` / `#nonPremiumBanner` / `#freeTrialBanner` / `#adBlockingBanner` 与新前端促销文本容器，Thunderstore 的 `.ad-container[data-cid^="nimbus-v2-"]` 与悬浮视频广告位，v1.0.9 新增站方推广条 `.community-promo`；Nexus v1.0.9 新增新前端会员促销外壳：`div.bg-premium-weak` 只是候选，必须内含指向官方会员/注册落点的 `a.nxm-button` 才隐藏，判定不通过的同底色容器一律不动）。实现方式是注入一张自有样式表 + 给命中的节点打标记属性，**不删除任何 React 节点**，关闭时样式表移除、属性逐条还原。默认开启
 - **检测兼容：已开启 / 已关闭**（v1.0.8，旧 Nexus 上默认开启）—— 沿站点自己的广告拦截检测函数（动态命名，按源码形态识别：`window.blockingAds` 赋值 + `Cookies.get('ab')` + `Cookies.set('ab')`）做可逆包装：检测参数固定为 **false** 后调用原函数，保留它自己的 expiry 与 `NexusConsent` 门禁，因此写入的是 `ab=0|<exp>` 而不是 `1|<exp>`。关闭后函数与 `areAdsBlocked` 恢复原实现，已写过的 cookie 状态与已渲染档位需要刷新（状态会提示 `needsReload`）。**不碰**随机 probe（`/api/scripts/adsservice.js` 的 `window.<token> = true` 只代表脚本已执行，不改写）、`adShieldActive`（AdShield 灰度总开关）与新前端 React context 的 `adsBlockedByUser`；**不 mock/替换 Cookies、fetch、XHR、定时器，不伪造 Premium，不改 `download-url` 或 DOM 上的 `download-speed`**。拿不到页面主 realm（`unsafeWindow`）或本页没有该检测脚本时，菜单如实显示「不可用 / 等待检测脚本」，不会假装成功
 - **重新扫描当前页面** —— 站点改版后手动补扫
-- **版本 v1.0.8（站点名）** —— 显示当前站点、页型、词条数、替换计数与两个新开关的状态
+- **版本 v1.0.9（站点名）** —— 显示当前站点、页型、词条数、替换计数与两个新开关的状态
 
-测试：`npm run verify` 共 115 项（原有 90 项回归 + 多游戏固定 UI 8 项 + 广告净化/检测兼容 17 项）。
+测试：`npm run verify` 共 137 项（原有 90 项回归 + 多游戏固定 UI 8 项 + 广告净化/检测兼容 20 项 + 默认分区 All 19 项）。
 
 关于「下载档位」的边界：一组同账号、同文件（74231）、同入口的 200 对照显示，`ab` 不存在时服务端渲染 `download-speed="reduced"`，`ab=0|<exp>` 时为 `standard`；随后 3 次对照均返回 HTTP 403（风控/限流），因此这只是**一组观测**，不等于稳定可复现。另有一点必须说清：两种状态下 `download-url` 都是站点自己输出的 `#ERROR-download-location-not-found` 占位符，本次观察到的可用 CDN 下载由既有第三方扩展发起，**真实大流量速度对照仍未完成**（唯一一次 Range 样本 1024 B / 612 ms / HTTP 206，不能代表任何档位）。本脚本不改 `download-url`、不改 DOM 档位伪装成功，也不承诺任何实际网速。
 
@@ -53,6 +80,8 @@ mods-zh/
 │   │   ├── thunderstore.js    Thunderstore 词条 + 正则
 │   │   └── nexus.js           Nexus Mods 词条 + 正则
 │   ├── engine.js              文本驱动引擎：选站点 → 选页型 → 合并词条 → 遍历替换 → 监听变化
+│   ├── community-section.js   社区/作者列表默认分区 All（一次性 replace，见 ADR 0005）
+│   ├── cleanup.js             广告净化 + 检测兼容（独立开关，见 ADR 0004）
 │   └── bootstrap.js           启动、菜单、持久化、SPA 路由接管
 ├── build.mjs                  src/ → dist/mods-zh.user.js 单文件拼装
 ├── dist/mods-zh.user.js       发布产物（随仓库提交，updateURL 指向它）
@@ -60,6 +89,8 @@ mods-zh/
 │   ├── smoke.test.mjs         最小 DOM：词条完整性、查表、开关还原
 │   └── browser.test.mjs       jsdom：真实 DOM + 真实 MutationObserver + 属性翻译
 │       thunderstore-enums.test.mjs  全社区固定枚举：静态装配 + 真实 SSR 侧栏 + SPA/开关/幂等
+│       community-section.test.mjs  默认分区 All：冷启动/SPA/旧 DOM 竞态/手选保护/不写 history
+│       cleanup.test.mjs      广告净化与检测兼容：规则覆盖、SPA 动态插入、关闭还原
 ├── tools/
 │   ├── coverage.mjs           词条覆盖率体检（快照 vs 字典，--page / --scoped 分组口径）
 │   └── collect-ui-text.js     在真实页面控制台导出 UI 文本快照
@@ -86,7 +117,7 @@ mods-zh/
 ```bash
 npm install
 npm run build      # src/ → dist/mods-zh.user.js
-npm test           # 20 条最小 DOM + 60 条 jsdom + 10 条固定枚举测试
+npm test           # 137 项：20 最小 DOM + 60 jsdom + 10 固定枚举 + 8 多游戏 + 19 默认分区 + 20 广告净化/检测兼容
 npm run coverage   # 对照 docs/evidence/ 快照算词条覆盖率（静态匹配，不验证 selector/ignore/DOM）
 npm run verify     # 以上全套
 ```
@@ -125,6 +156,6 @@ GPL-3.0（见 `LICENSE`）。引擎架构参考了 [maboloshi/github-chinese](ht
 脚本问题与词条补充：
 
 - [青橘社区](https://qingju.me/)
-- [GitHub Issues](https://github.com/hawchou1995/mods-zh/issues)
+- [GitHub Issues](https://github.com/hawchou1995/modsite-toolbox/issues)
 
 请附页面 URL、截图和未翻译的原文，方便复现。

@@ -492,6 +492,109 @@ await test('Nexus：无来源的空槽位规则不再写入（#adBanner 已移�
     dom.window.close();
 });
 
+/* ---- v1.0.9 新增规则：Thunderstore 站方推广条 / Nexus 新前端会员促销外壳 ---- */
+
+const TS_PROMO_HTML = `<!DOCTYPE html><html><head></head><body>
+  <header aria-label="Header"><a href="/">Thunderstore</a><a id="account" href="/settings/">Account</a></header>
+  <a href="https://dathost.com/r/thunderstore2026/valheim?c=21631a00" target="_blank" rel="noopener noreferrer sponsored"
+     class="link community-promo community-promo--bar" id="promo-bar">
+    <span class="community-promo__label">AD</span>
+    <span class="community-promo__copy">DatHost | Best Valheim Server Host for Modding</span>
+    <div class="tag tag--variant--green tag--size--xsmall community-promo__deal">30% off</div></a>
+  <div class="layout__ads-stack"><div class="ad-container" data-cid="nimbus-v2-community-sidebar-300x250" id="rail-ad"></div></div>
+  <main class="package-search">
+    <a class="button" id="upload" href="/package/create/">Upload package</a>
+    <a class="button" id="install" href="/c/gtfo/p/BepInEx/versions/">Install with Mod Manager</a>
+    <div class="package-card"><a class="package-card__name" href="/c/gtfo/p/BepInEx/">BepInEx</a></div>
+    <div class="readme">This package readme mentions ads and promo codes in plain text.</div>
+  </main>
+</body></html>`;
+
+await test('Thunderstore：站方推广条 .community-promo 被隐藏，账号/上传/Mod Manager/正文/卡片不动', async () => {
+    const dom = boot(TS_PROMO_HTML, 'https://thunderstore.io/c/valheim/');
+    const d = dom.window.document;
+    await wait(80);
+    const css = d.querySelector('style#mods-zh-cleanup').textContent;
+    assert.ok(css.includes('.community-promo'), '缺少站方推广条规则');
+    const promo = d.getElementById('promo-bar');
+    assert.ok(promo, '推广条节点被删除（React 会重建）');
+    assert.strictEqual(promo.getAttribute('data-modszh-cleanup'), 'ad', '推广条应被标记');
+    assert.ok(d.getElementById('rail-ad').hasAttribute('data-modszh-cleanup'), 'nitro 广告位仍应被覆盖');
+    for (const id of ['account', 'upload', 'install']) {
+        assert.strictEqual(d.getElementById(id).hasAttribute('data-modszh-cleanup'), false, id + ' 不应被标记');
+    }
+    assert.strictEqual(d.querySelector('.package-card__name').hasAttribute('data-modszh-cleanup'), false);
+    assert.strictEqual(d.querySelector('.readme').hasAttribute('data-modszh-cleanup'), false);
+    dom.window.close();
+});
+
+await test('Thunderstore：SPA 动态插入推广条后补标，关闭净化后标记与样式一起撤除', async () => {
+    const dom = boot(TS_HTML, 'https://thunderstore.io/c/gtfo/');
+    const d = dom.window.document;
+    await wait(80);
+    const late = d.createElement('a');
+    late.className = 'link community-promo community-promo--pill';
+    late.id = 'late-promo';
+    late.setAttribute('href', 'https://dathost.com/r/thunderstore2026/valheim?c=8913193b');
+    d.body.appendChild(late);
+    await wait(150);
+    assert.strictEqual(d.getElementById('late-promo').getAttribute('data-modszh-cleanup'), 'ad', '动态插入的推广条应被补标');
+    dom.window.__MODS_ZH__.setCleanupEnabled(false);
+    assert.strictEqual(d.getElementById('late-promo').hasAttribute('data-modszh-cleanup'), false, '关闭后标记必须还原');
+    assert.strictEqual(d.querySelector('#late-promo').isConnected, true, '节点不得被删除');
+    assert.strictEqual(d.querySelector('style#mods-zh-cleanup'), null);
+    dom.window.close();
+});
+
+/* 新前端会员促销外壳：真实祖先链（脱敏，URL 用官方域示例）+ 三个判定不通过的负例 */
+const NEXUS_BROWSE_PROMO_HTML = `<!DOCTYPE html><html><head></head><body>
+  <header aria-label="Header"><nav><a id="account-menu" href="https://users.nexusmods.com/account">Account</a></nav></header>
+  <main>
+    <div class="relative flex justify-between gap-3 bg-premium-weak px-3 py-2.5" id="promo-shell">
+      <div class="flex min-w-0 flex-1 gap-x-2">
+        <div class="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
+          <p class="min-w-0 text-neutral-moderate">Try Premium free - unlock faster downloads &amp; 1-click installs</p>
+          <a class="nxm-button nxm-button-sm nxm-button-secondary-filled-strong mr-auto" id="promo-cta"
+             href="https://users.nexusmods.com/register?client_id=nexus&amp;premium=free-trial">Start free trial</a>
+        </div>
+      </div>
+    </div>
+    <div class="relative flex justify-between gap-3 bg-premium-weak px-3 py-2.5" id="premium-shell-no-cta">
+      <a class="nxm-button nxm-button-sm mr-auto" id="nav-cta"
+         href="https://www.nexusmods.com/games/skyrimspecialedition/mods/123">Browse mods</a>
+    </div>
+    <div class="relative flex justify-between gap-3 bg-premium-weak px-3 py-2.5" id="premium-shell-plain-link">
+      <a id="plain-premium-link" href="https://www.nexusmods.com/premium">Go premium</a>
+    </div>
+    <div class="flex gap-3" id="non-premium-shell">
+      <a class="nxm-button nxm-button-sm mr-auto" id="cta-outside-shell"
+         href="https://users.nexusmods.com/register?premium=1">Start free trial</a>
+    </div>
+    <h1 class="mod-title">Some Mod</h1>
+    <a class="btn" id="manual-download" href="/Core/Libs/Common/Widgets/DownloadPopUp?id=1">Manual download</a>
+    <button class="btn" id="vortex">Mod manager download</button>
+  </main>
+</body></html>`;
+
+await test('Nexus：会员促销外壳（bg-premium-weak + 官方 CTA）被隐藏，判定不通过的同底色容器与账号/下载不动', async () => {
+    const dom = boot(NEXUS_BROWSE_PROMO_HTML, 'https://www.nexusmods.com/games/skyrimspecialedition/mods/');
+    const d = dom.window.document;
+    await wait(80);
+    const css = d.querySelector('style#mods-zh-cleanup').textContent;
+    assert.ok(css.includes('[data-modszh-cleanup="ad"]'), '缺少「只隐藏判定通过节点」的属性规则');
+    // 不能只按会员底色 class 隐藏：候选选择器只在 JS 里定位，CSS 不得直接写 div.bg-premium-weak{…}
+    assert.ok(!css.includes('div.bg-premium-weak{'), 'CSS 不得只按 bg-premium-weak 隐藏');
+    assert.strictEqual(d.getElementById('promo-shell').getAttribute('data-modszh-cleanup'), 'ad', '官方 CTA 的会员外壳应被隐藏');
+    for (const id of ['premium-shell-no-cta', 'premium-shell-plain-link', 'non-premium-shell',
+        'promo-cta', 'nav-cta', 'account-menu', 'manual-download', 'vortex']) {
+        assert.strictEqual(d.getElementById(id).hasAttribute('data-modszh-cleanup'), false, id + ' 不应被标记');
+    }
+    dom.window.__MODS_ZH__.setCleanupEnabled(false);
+    assert.strictEqual(d.getElementById('promo-shell').hasAttribute('data-modszh-cleanup'), false, '关闭后标记必须还原');
+    assert.strictEqual(d.querySelector('style#mods-zh-cleanup'), null);
+    dom.window.close();
+});
+
 /* 关闭还原 ab 的三种原始状态（有效原值 / 已过期原值 / 原本不存在）
  * 用完整 served writer 原文的等价体（含 Cookies.get/set、expiry、NexusConsent 门禁）重放。 */
 await test('ab 还原：有效原值 1|<exp> 在关闭后逐字节写回；过期原值不续命；原本不存在则删除', async () => {

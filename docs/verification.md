@@ -475,3 +475,62 @@ Chrome 157 / 默认 profile（`...\Google\Chrome\User Data\Default`），Tamperm
 - `ab` 的读取/服务端可见机制未验证，不作 httpOnly 之类的推断。
 - 未核对站点是否存在其它（含未公开）的链接生成入口，不作「不存在任何 API」的断言。
 - ScriptCat 实装形态（真实沙箱 document-start realm）仍由用户侧安装后验证；本轮只有 jsdom 契约测试。
+
+## v1.0.9 · 默认分区 All / 广告规则补全 / 仓库改名（2026-12-07）
+
+### A. 代码与测试（本地可复现）
+
+| 项 | 结果 |
+| --- | --- |
+| `npm run verify` | rc=0，137 项（smoke 20 + browser 60 + enums 10 + multigame 8 + community-section 19 + cleanup 20） |
+| `npm run coverage`（verify 内） | 7 份快照全部 100%：203/203、100/100、37/37（`--page author`）、230/230、210/210、66/66（`--page browse`）、427/427（`--scoped` 分组口径） |
+| `node --check dist/mods-zh.user.js` | rc=0 |
+| `git diff --check` | rc=0 |
+| 产物 | `dist/mods-zh.user.js` 由 `node build.mjs` 生成，版本从 `package.json`（1.0.9）注入 |
+
+新增 `test/community-section.test.mjs`（19 项）覆盖：冷启动社区页/作者列表各一次 `location.replace`（只追加
+`section=all`）、无尾斜杠路径、其它查询值与 hash（含重复键）逐字保留、显式 `section`（`all` / uuid / 空值 /
+重复项 / 编码键）一律不动、默认已 All 不动、无分区组到预算即 `timeout` 且停表、包详情与 `/c/<社区>/packages`
+不动、其它站点不动、SPA 跨路径、旧 DOM 竞态（含「旧树里 All 已选中」的负例：先判 `stale`，新树落地后只导航一次）、
+用户手选保护（点过分区后站点删掉 `section` 也不改回）、replace 后新文档不再导航、重复 tick 幂等、
+全程不调用 `history.pushState/replaceState`。
+
+新增 `test/cleanup.test.mjs` 3 项：Thunderstore `.community-promo` 隐藏且账号/上传/Mod Manager/正文/卡片不动；
+SPA 动态插入推广条补标、关闭后标记与样式一起撤除；Nexus 会员促销外壳（`bg-premium-weak` + 官方
+`a.nxm-button` 会员/注册落点）隐藏，而「同底色但 CTA 指站内」「无 `nxm-button`」「外壳之外」三种负例不标记，
+账号/下载按钮不受影响；CSS 里不得出现只按 `bg-premium-weak` 隐藏的规则。
+
+### B. 实际行为（本轮实现口径）
+
+- 判定顺序：路径形状 → `userChosen` → 显式 `section` → identity 记账 → 预算 → 分区组存在 → **canonical 属当前路由** →
+  选中值（`already-all` / 继续）→ 复核路程与 search → 一次 `location.replace`。
+- `identity = pathname + '|' + history.state.key`；`userChosen` 按 pathname 记，优先级更高。
+- 每条路径预算 15 s（`window.__MODS_ZH_SECTION_BUDGET_MS__` 可在测试/调试里覆盖），到点记账并断开观察者。
+- 卸载/`window.close()` 期间的回调（MutationObserver、定时器、click/keydown）统一就地停掉，
+  不再出现 `Cannot read properties of null (reading '_location')`（本轮在 `npm test` 全量日志里确认清零）。
+- 广告净化新增 guarded 规则：CSS 只隐藏打了 `data-modszh-cleanup="ad"` 且 `require()` 判定通过的节点。
+
+### C. 真实浏览器复验步骤（未在本轮执行，留给发布前）
+
+1. 油猴/ScriptCat 里临时启用候选 `dist/mods-zh.user.js`，打开 `https://thunderstore.io/c/gtfo/`：
+   地址栏应变 `?section=all`，Sections 里 `All` 为选中态，列表包含 AI 分类的包。
+2. 打开 `https://thunderstore.io/c/riskofrain2/p/Kaldea/`：同上（作者列表）。
+3. 手选 `Mods (excluding AI)`：地址栏 `section` 消失且**不再**跳回 All；浏览器后退/前进不再被改写。
+4. 打开 `https://thunderstore.io/c/gtfo/p/BepInEx/BepInExPack/`（或任一包详情）：URL 与分区都不动。
+5. 打开 `https://thunderstore.io/c/valheim/`：站方推广条（DatHost / AD）被隐藏；`Get Manager`、账号菜单、
+   包卡片、正文不受影响；菜单里关掉「广告净化」后推广条恢复。
+6. Nexus 浏览页（如 `https://www.nexusmods.com/games/skyrimspecialedition/mods/`）：顶部会员促销外壳隐藏，
+   账号菜单与下载/Mod Manager 按钮不受影响；关闭「广告净化」后恢复。
+7. 控制台 `__MODS_ZH__.section()` 可看判定状态（`applied` / `explicit` / `already-all` / `waiting` / `stale` /
+   `timeout` / `user-choice`）与目标 URL。
+
+### D. 未验证 / 不承诺
+
+- 未在本轮用真实 Chromium 跑第 C 节（本轮验证只有 jsdom 与未登录 SSR 抓取）；replace 之后的首屏观感、
+  SPA 水合细节需按 C 节复验。
+- 官方 `PackageSearchLogic` 源码未重新拉取，「手选第一分区删除 `section`」沿用协调者实机结论。
+- Nexus 浏览页在本机未登录隔离环境返回 HTTP 403，本轮没有再次抓取；Nexus 新规则依据协调者给出的真实祖先链。
+- 仓库改名（`mods-zh` → `modsite-toolbox`）的旧 raw 可达性未在本轮验证；发布前须按 README「仓库改名与更新地址」
+  一节，加 cache-buster 后 GET 旧地址要求 HTTP 200 + `@version` 一致 + SHA256 比对（**不用 301 当门禁**）；
+  断链则先回滚改名、暂停发布，不保证未经验证的升级路径。
+- 本轮不提交、不推送、不改远端、不改 Greasyfork，也不替换本机脚本管理器里的实例。

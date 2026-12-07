@@ -89,6 +89,38 @@ const NX_PROMO_CTA_SELECTORS = [
     '#freeTrialBanner a',
     '#adBlockingBanner a',
 ];
+/* Nexus 2026 新前端的会员促销外壳（实测：Skyrim SE 浏览页顶部仍会出「免费试用」CTA）。
+ * 实测祖先链（协调者在真实浏览页给出，见 docs/evidence/ads-and-detect-2026-11-18.md 增补）：
+ *   a.nxm-button.nxm-button-sm.nxm-button-secondary-filled-strong.mr-auto
+ *     -> div.flex.min-w-0.flex-wrap.items-center.gap-x-6.gap-y-2
+ *       -> div.flex.min-w-0.flex-1.gap-x-2
+ *         -> div.relative.flex.justify-between.gap-3.bg-premium-weak.px-3.py-2.5
+ * 只用 CSS 类名或文案都不够：bg-premium-weak 是会员专用底色（可作为外壳标识），但必须先确认
+ * 外壳里挂着**官方会员/注册落点**的 nxm-button CTA 才隐藏——账号菜单、普通按钮、
+ * 站内导航链接哪怕同底色也不动。因此这条走 guarded 规则：选择器只负责定位候选外壳，
+ * 是否真的隐藏由 require(el) 逐条判定（CSS 侧只隐藏打过标记的节点）。 */
+const NX_PREMIUM_SHELL_SELECTOR = 'div.bg-premium-weak';
+/* CTA 落点必须是 Nexus 官方域 + 会员/注册语义路径，不硬编码具体 URL */
+const NX_PREMIUM_CTA_PATH = /\/(?:premium|register|upgrade|checkout|subscription|plans)(?:\/|$|[?#])/i;
+
+function nxOfficialPremiumHref(href) {
+    if (!href) return false;
+    let u = null;
+    try { u = new URL(href, location.href); } catch (e) { return false; }
+    if (!/(^|\.)nexusmods\.com$/i.test(u.hostname)) return false;
+    return NX_PREMIUM_CTA_PATH.test(u.pathname + (u.search || ''));
+}
+
+/* 外壳判定：会员色外壳 + 里面确实有一个指向官方会员/注册页的 nxm-button CTA */
+function nxPremiumPromoShell(el) {
+    if (!el || !el.classList || !el.classList.contains('bg-premium-weak')) return false;
+    let links = [];
+    try { links = el.querySelectorAll('a.nxm-button[href]'); } catch (e) { return false; }
+    for (const a of links) {
+        if (nxOfficialPremiumHref(a.getAttribute('href'))) return true;
+    }
+    return false;
+}
 
 /* ---- Thunderstore ----
  * 取证：GTFO 社区页 /c/gtfo/
@@ -97,21 +129,36 @@ const NX_PROMO_CTA_SELECTORS = [
  *   · #nimbus-v2-floating-video（同 .layout__floating-video-anchor）—— 悬浮视频广告位，
  *     inline 300x169，是实测唯一仍然可见的广告单元
  *   · .layout__ads-stack —— 侧栏广告堆栈容器
- * 全部是 nitro 专用命名，不会命中 header / 下载按钮 / 包卡片。 */
+ * 全部是 nitro 专用命名，不会命中 header / 下载按钮 / 包卡片。
+ * 站方推广条（非广告网络）：.community-promo —— 由站点自己的 CommunityPromo 组件渲染，
+ * 结构是 <a class="link community-promo community-promo--bar" rel="… sponsored">
+ * <span class="community-promo__label">AD</span> + 文案 + 折扣 tag（实测 valheim 社区 / DatHost）。
+ * 该组件只有 community-promo 这一个根类名，bar / pill 两种变体都带；没有其它广告语义的
+ * 推广容器被观测到，因此只加这一条，不猜选择器。 */
 const TS_AD_SELECTORS = [
     '#nimbus-v2-floating-video',
     '.layout__floating-video-anchor',
     '.ad-container[data-cid^="nimbus-v2-"]',
     '.layout__ads-stack',
 ];
+const TS_PROMO_SELECTORS = [
+    '.community-promo',
+];
 
 const CLEANUP_RULES = {
-    nexus: { ads: NX_AD_SELECTORS.concat(NX_PROMO_SELECTORS, NX_PROMO_CTA_SELECTORS), banners: [] },
-    thunderstore: { ads: TS_AD_SELECTORS, banners: [] },
+    nexus: {
+        ads: NX_AD_SELECTORS.concat(NX_PROMO_SELECTORS, NX_PROMO_CTA_SELECTORS),
+        /* guarded：选择器只定位候选外壳，require 逐条判定（见上面的会员促销外壳说明） */
+        guarded: [{ selector: NX_PREMIUM_SHELL_SELECTOR, require: nxPremiumPromoShell, why: 'premium-promo-shell' }],
+        banners: [],
+    },
+    thunderstore: { ads: TS_AD_SELECTORS.concat(TS_PROMO_SELECTORS), guarded: [], banners: [] },
 };
 
 /* 样式表内容：每个选择器单独一条，便于在测试里逐条核对；
- * 兜底文案单独一条，保证容器被站点重新展开时里面的「请放行广告」文字也不显示。 */
+ * 兜底文案单独一条，保证容器被站点重新展开时里面的「请放行广告」文字也不显示。
+ * guarded 规则（如 Nexus 会员促销外壳）无法用 CSS 表达祖先内容条件，
+ * 因此只给「判定通过并打过标记」的节点一条属性规则，判定全在 JS 里。 */
 function cleanupCss(site) {
     const rules = CLEANUP_RULES[site && site.id];
     if (!rules) return '';
@@ -122,6 +169,10 @@ function cleanupCss(site) {
     for (const sel of rules.ads) lines.push(sel + '{' + decl + '}');
     // 兜底文案只在 Thunderstore 存在（服务端渲染进 .ad-container），其他站点不写空规则
     if (site && site.id === 'thunderstore') lines.push('.ad-container__fallback{' + decl + '}');
+    // guarded 命中后才打的标记：只有真的被判为促销外壳的节点才会命中这条
+    if (rules.guarded && rules.guarded.length) {
+        lines.push('[' + CLEANUP_MARK_ATTR + '="ad"]{' + decl + '}');
+    }
     return lines.join('\n');
 }
 
@@ -152,6 +203,22 @@ function cleanupInjectedStyle() {
 
 /* Marking: 仅对规则命中的节点打标记，用于状态展示与测试核对。
  * 所有属性写入都进 touched，关闭时逐条还原到原值（原先没有该属性就移除）。 */
+function cleanupInHardUgc(el) {
+    /* 硬 UGC（模组描述/README/代码）即使恰好套用了促销容器的样式类，也不隐藏、不标识 */
+    let ugc = null;
+    try { ugc = State.site && State.site.hardUgc ? State.site.hardUgc : null; } catch (e) { ugc = null; }
+    if (!ugc) return false;
+    try { return !!el.closest(ugc); } catch (e) { return false; }
+}
+
+function cleanupMarkOne(el) {
+    if (!el || el.getAttribute(CLEANUP_MARK_ATTR) === 'ad') return false;
+    if (cleanupInHardUgc(el)) return false;
+    CleanupState.touched.push({ el, attr: CLEANUP_MARK_ATTR, value: el.getAttribute(CLEANUP_MARK_ATTR) });
+    el.setAttribute(CLEANUP_MARK_ATTR, 'ad');
+    return true;
+}
+
 function cleanupMarkNodes() {
     const rules = CLEANUP_RULES[CleanupState.site && CleanupState.site.id];
     if (!rules) return 0;
@@ -160,18 +227,20 @@ function cleanupMarkNodes() {
         let list;
         try { list = document.querySelectorAll(sel); } catch (e) { continue; }
         for (const el of list) {
+            if (cleanupMarkOne(el)) n++;
+        }
+    }
+    /* guarded：选择器只负责定位候选外壳，是否真的是广告/促销由 require(el) 逐条判定。
+     * 判定不通过的节点一个字节都不动（不打标记、不隐藏）。 */
+    for (const g of rules.guarded || []) {
+        let list;
+        try { list = document.querySelectorAll(g.selector); } catch (e) { continue; }
+        for (const el of list) {
             if (el.getAttribute(CLEANUP_MARK_ATTR) === 'ad') continue;
-            /* 硬 UGC（模组描述/README/代码）即使恰好套用了促销容器的样式类，也不隐藏、不标识 */
-            let ugc = null;
-            try { ugc = State.site && State.site.hardUgc ? State.site.hardUgc : null; } catch (e) { ugc = null; }
-            if (ugc) {
-                let hit = false;
-                try { hit = !!el.closest(ugc); } catch (e) { hit = false; }
-                if (hit) continue;
-            }
-            CleanupState.touched.push({ el, attr: CLEANUP_MARK_ATTR, value: el.getAttribute(CLEANUP_MARK_ATTR) });
-            el.setAttribute(CLEANUP_MARK_ATTR, 'ad');
-            n++;
+            let ok = false;
+            try { ok = !!g.require(el); } catch (e) { ok = false; }
+            if (!ok) continue;
+            if (cleanupMarkOne(el)) n++;
         }
     }
     return n;

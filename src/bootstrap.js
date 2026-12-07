@@ -189,6 +189,8 @@ function watchUrl() {
         if (location.href === last) return;
         last = location.href;
         onLocationChange();
+        // 社区/作者列表默认分区（独立于汉化开关，按 URL 自行判定）
+        communitySectionSync();
     };
     for (const fn of ['pushState', 'replaceState']) {
         const orig = history[fn];
@@ -212,15 +214,17 @@ function watchUrl() {
     State.page = State.site ? currentPage(State.site) : null;
     if (State.site) {
         cleanupBoot(State.site);
+        communitySectionBoot();
         const ok = boot();
         if (!ok) return;
         registerMenu();
         watchUrl();
     }
 
-    // 调试出口：控制台可查 __MODS_ZH__.stats / .ads() / .detect()
+    // 调试出口：控制台可查 __MODS_ZH__.stats / .ads() / .detect() / .section()
     try {
         API.ads = cleanupStatus;
+        API.section = communitySectionStatus;
         API.detect = detectCompatibilityStatus;
         API.setCleanupEnabled = setCleanupEnabled;
         API.setDetectCompatEnabled = setDetectCompatEnabled;
