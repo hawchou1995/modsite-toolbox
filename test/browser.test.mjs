@@ -2246,6 +2246,330 @@ await test('解析期/动态翻译不污染 head 与 UGC，且幂等（重复回
     dom.window.close();
 });
 
+/* ------------------------------------------------------------------ v1.0.11
+ * 夹具按 2026-12 生产 SSR / 线上 bundle 逐字还原（出处见 docs/evidence/thunderstore-detail-2026-12.md）：
+ *   上传页   /package/create/   六条 .form-section__header-texts .form-section__description
+ *   卡片     .card-package__updated > time（相对时间库本身会输出 yesterday / last week / last month）
+ *   统计提示 Radix Tooltip：<div class="tooltip" data-state="delayed-open">6,685 Downloads
+ *   详情页   .package-listing-sidebar__content（Dependants 拆成「数字」+「 other mods」两个文本节点）
+ *            .package-categories-and-tags__body（官方分类标签，链接带 includedCategories=）
+ *   顶栏菜单 navigation-header__dropdown-profile / navigation-header__teams-dropdown
+ */
+const TS_UPLOAD_FORM_HTML = `<!DOCTYPE html><html><body>
+  <main>
+    <h1>Upload package</h1>
+    <div class="form-sections">
+      <section class="form-section"><header class="form-section__header"><div class="form-section__header-texts">
+        <h3 class="heading heading--variant--primary heading--size--3">Upload file</h3>
+        <div class="form-section__description" id="d1">Upload your package as a ZIP file.</div>
+      </div></header><div class="form-section__content"><label class="drag-n-drop"><span class="drag-n-drop__main-text">Choose or drag ZIP file here</span><span class="drag-n-drop__sub-text">10GB max</span></label></div></section>
+      <section class="form-section"><header class="form-section__header"><div class="form-section__header-texts">
+        <h3 class="heading heading--variant--primary heading--size--3">Team</h3>
+        <div class="form-section__description" id="d2">Select the team you want your package to be associated with.</div>
+      </div></header><div class="form-section__content"><div class="upload__no-teams"><p class="upload__no-teams-text">No teams available?</p><a class="link community__item" href="/teams/"><span>Create team</span></a></div></div></section>
+      <section class="form-section"><header class="form-section__header"><div class="form-section__header-texts">
+        <h3 class="heading heading--variant--primary heading--size--3">Communities</h3>
+        <div class="form-section__description" id="d3">Select communities you want your package to be listed under.</div>
+      </div></header><div class="form-section__content"></div></section>
+      <section class="form-section"><header class="form-section__header"><div class="form-section__header-texts">
+        <h3 class="heading heading--variant--primary heading--size--3">Categories</h3>
+        <div class="form-section__description" id="d4">Select descriptive categories to help people discover your package.</div>
+      </div></header><div class="form-section__content"><p class="upload__category-placeholder">Select a community to view available categories</p></div></section>
+      <section class="form-section"><header class="form-section__header"><div class="form-section__header-texts">
+        <h3 class="heading heading--variant--primary heading--size--3">Contains NSFW content</h3>
+        <div class="form-section__description" id="d5">Select if your package contains NSFW material. An "NSFW" -tag will be applied to your package.</div>
+      </div></header></section>
+      <section class="form-section"><header class="form-section__header"><div class="form-section__header-texts">
+        <h3 class="heading heading--variant--primary heading--size--3">Submit</h3>
+        <div class="form-section__description" id="d6">Double-check your selections and hit "Submit" when you're ready!</div>
+      </div></header></section>
+    </div>
+    <p class="package-description" id="ugc-desc">Upload your package as a ZIP file.</p>
+    <div class="markdown" id="ugc-md"><p>Select the team you want your package to be associated with.</p></div>
+    <div class="form-section__description" id="outside">Select communities you want your package to be listed under.</div>
+  </main>
+</body></html>`;
+
+await test('上传页六条表单区说明（真实 .form-section__header-texts 结构）全部中文化，UGC 与容器外同串保持原文', async () => {
+    const dom = boot(TS_UPLOAD_FORM_HTML, 'https://thunderstore.io/package/create/');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    assert.strictEqual(api.page, 'upload', '页型判定');
+    const expect = {
+        d1: '请将软件包以 ZIP 文件格式上传。',
+        d2: '选择要与此软件包关联的团队。',
+        d3: '选择要列出此软件包的社区。',
+        d4: '选择描述性分类，方便其他人发现你的软件包。',
+        d5: '请选择软件包是否包含 NSFW 内容；选中后将为软件包添加“NSFW”标签。',
+        d6: '请仔细核对所选内容，确认无误后点击“提交”！',
+    };
+    for (const id of Object.keys(expect)) {
+        assert.strictEqual(d.getElementById(id).textContent, expect[id], '表单说明未翻译：' + id + ' -> ' + d.getElementById(id).textContent);
+    }
+    /* 同区块标题、空态与占位照常（它们不在 ignore 里，原本就能翻） */
+    assert.ok(d.body.textContent.includes('上传文件'));
+    assert.ok(d.body.textContent.includes('没有可用的团队？') && d.body.textContent.includes('创建团队'));
+    assert.ok(d.body.textContent.includes('选择一个社区以查看可用分类'));
+    assert.ok(d.body.textContent.includes('最大 10 GB'));
+    /* 负例：描述/README 里的同串是 UGC，一律不翻 */
+    assert.strictEqual(d.getElementById('ugc-desc').textContent, 'Upload your package as a ZIP file.', '描述区 UGC 不得翻译');
+    assert.strictEqual(d.getElementById('ugc-md').textContent, 'Select the team you want your package to be associated with.', 'README 不得翻译');
+    /* 负例：放行只针对 .form-section__header-texts 里的说明容器，容器外同串不动 */
+    assert.strictEqual(d.getElementById('outside').textContent, 'Select communities you want your package to be listed under.', '放行范围溢出到容器外');
+    api.setEnabled(false);
+    for (const id of Object.keys(expect)) {
+        assert.ok(/^[A-Z]/.test(d.getElementById(id).textContent), '关闭后未逐字还原：' + id + ' -> ' + d.getElementById(id).textContent);
+    }
+    assert.strictEqual(d.getElementById('d5').textContent, 'Select if your package contains NSFW material. An "NSFW" -tag will be applied to your package.');
+    api.setEnabled(true);
+    assert.strictEqual(d.getElementById('d1').textContent, expect.d1, '再次开启后应恢复中文');
+    dom.window.close();
+});
+
+await test('卡片更新时间：无数字相对时间变体（yesterday / last week / last month）与拆节点都翻译，描述同串保持原文', async () => {
+    const cases = [
+        ['last month', ' 上个月'],
+        ['yesterday', ' 昨天'],
+        ['last week', ' 上周'],
+        ['last year', ' 去年'],
+        ['an hour ago', ' 1 小时前'],
+        ['a minute ago', ' 1 分钟前'],
+        ['3 hours ago', ' 3 小时前'],
+        ['9 months ago', ' 9 个月前'],
+        ['2 weeks ago', ' 2 周前'],
+        ['just now', ' 刚刚'],
+    ];
+    const cards = cases.map(([en], i) => `
+      <div class="card-package" id="card${i}">
+        <p class="card-package__description">Updated yesterday and last month.</p>
+        <div class="card-package__footer"><span class="card-package__updated" aria-label="Last Updated">
+          <time datetime="2026-10-31T20:08:37.633Z"> <!-- -->${en}</time>
+        </span></div>
+      </div>`).join('');
+    /* 负例：这些同串出现在非相对时间组件里（用户名/团队名/普通文本），一个字节都不动 */
+    const extras = `
+      <div id="plain-yesterday">yesterday</div>
+      <a id="team-lastmonth" href="/c/gtfo/p/last month/">last month</a>
+      <p class="card-package__meta" id="meta-lastweek">last week</p>
+      <time id="plain-time">last month</time>`;
+    const dom = boot('<!DOCTYPE html><html><body>' + cards + extras + '</body></html>', 'https://thunderstore.io/c/gtfo/');
+    const d = dom.window.document;
+    cases.forEach(([en, zh], i) => {
+        const card = d.getElementById('card' + i);
+        assert.strictEqual(card.querySelector('time').textContent, zh, '相对时间未翻译：' + en + ' -> ' + card.querySelector('time').textContent);
+        assert.strictEqual(card.querySelector('.card-package__updated').getAttribute('aria-label'), '最后更新', 'Last Updated aria-label 未翻译');
+        assert.strictEqual(card.querySelector('.card-package__description').textContent, 'Updated yesterday and last month.', '卡片描述 UGC 不得翻译');
+    });
+    /* 负例：无 datetime 的 time、团队名、普通文本里的同串都不翻 */
+    assert.strictEqual(d.getElementById('plain-yesterday').textContent, 'yesterday', '普通文本里的 yesterday 不得翻译');
+    assert.strictEqual(d.getElementById('team-lastmonth').textContent, 'last month', '团队名 last month 不得翻译');
+    assert.strictEqual(d.getElementById('meta-lastweek').textContent, 'last week', '非 <time datetime> 容器的 last week 不得翻译');
+    assert.strictEqual(d.getElementById('plain-time').textContent, 'last month', '缺 datetime 的 <time> 不得翻译（锚点是 time[datetime]）');
+    const api = dom.window.__MODS_ZH__;
+    api.setEnabled(false);
+    cases.forEach(([en], i) => {
+        assert.strictEqual(d.querySelector('#card' + i + ' time').textContent, ' ' + en, '关闭后未逐字还原：' + en);
+    });
+    dom.window.close();
+});
+
+await test('卡片统计悬浮/focus 提示（Radix tooltip portal）：保留数字与千分位、单复数与 0，UGC 同串不动', async () => {
+    const html = `<!DOCTYPE html><html><body>
+      <div class="card-package__meta">
+        <div data-state="closed" class="meta-item meta-item--variant--default meta-item--size--12">305K</div>
+        <button data-state="closed" class="meta-item meta-item--variant--default meta-item--size--12">0</button>
+      </div>
+      <p class="card-package__description" id="ugc">Lists 6,685 Downloads and 0 Likes on the card.</p>
+      <div id="late"></div>
+    </body></html>`;
+    const dom = boot(html, 'https://thunderstore.io/c/gtfo/');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    /* 悬浮/focus 才挂载 portal：动态插入，走 MutationObserver 解析期同一条路径 */
+    d.getElementById('late').innerHTML = `
+      <div data-radix-popper-content-wrapper="">
+        <div class="tooltip" data-state="delayed-open" data-side="bottom" id="t1">6,685 Downloads<svg class="__arrow"></svg></div>
+        <div class="tooltip" data-state="delayed-open" data-side="bottom" id="t2">0 Likes<svg class="__arrow"></svg></div>
+        <div class="tooltip" data-state="delayed-open" data-side="bottom" id="t3">1 Download<svg class="__arrow"></svg></div>
+        <div class="tooltip" data-state="delayed-open" data-side="bottom" id="t4">12,345 Packages<svg class="__arrow"></svg></div>
+        <div class="tooltip" data-state="delayed-open" data-side="bottom" id="t5">6685 downloads<svg class="__arrow"></svg></div>
+        <div class="tooltip" data-state="delayed-open" data-side="bottom" id="t6">1 like<svg class="__arrow"></svg></div>
+        <div class="tooltip" data-state="delayed-open" data-side="bottom" id="t7">Some other hint</div>
+        <div class="markdown"><div class="tooltip" id="t8">6,685 Downloads</div></div>
+      </div>`;
+    await wait(0);
+    const expect = {
+        t1: '6,685 次下载',
+        t2: '0 个赞',
+        t3: '1 次下载',
+        t4: '12,345 个软件包',
+        t5: '6685 次下载',
+        t6: '1 个赞',
+        t7: 'Some other hint',
+        t8: '6,685 Downloads',
+    };
+    for (const id of Object.keys(expect)) {
+        assert.strictEqual(d.getElementById(id).textContent, expect[id], '统计提示未按模板翻译：' + id + ' -> ' + d.getElementById(id).textContent);
+    }
+    assert.strictEqual(d.getElementById('ugc').textContent, 'Lists 6,685 Downloads and 0 Likes on the card.', '描述里的同串不得翻译');
+    const before = api.stats.nodes;
+    api.rescan();
+    assert.strictEqual(d.getElementById('t1').textContent, '6,685 次下载');
+    assert.strictEqual(api.stats.nodes, before, '重复扫描不得重复计数');
+    api.setEnabled(false);
+    assert.strictEqual(d.getElementById('t1').textContent, '6,685 Downloads', '关闭后未逐字还原 portal 文本');
+    assert.strictEqual(d.getElementById('t5').textContent, '6685 downloads');
+    dom.window.close();
+});
+
+await test('详情页（ForgeCore 真实结构）：侧栏分类标签、Dependants 拆节点、更新时间都中文化，README 与同名链接保持原文', async () => {
+    const html = `<!DOCTYPE html><html><body>
+      <div class="package-listing-sidebar">
+        <div class="package-listing-sidebar__item"><div class="package-listing-sidebar__label">Last Updated</div>
+          <div class="package-listing-sidebar__content" id="updated"><span><time datetime="2026-10-31T20:08:37.633Z"> <!-- -->last month</time></span></div></div>
+        <div class="package-listing-sidebar__item"><div class="package-listing-sidebar__label">Downloads</div>
+          <div class="package-listing-sidebar__content"><span>2.2K</span></div></div>
+        <div class="package-listing-sidebar__item"><div class="package-listing-sidebar__label">Dependants</div>
+          <div class="package-listing-sidebar__content" id="deps"><a class="link" href="/c/gtfo/p/NAinfini/ForgeCore/dependants/">14<!-- --> other mods</a></div></div>
+        <div class="package-listing-sidebar__item"><div class="package-listing-sidebar__label">Dependants</div>
+          <div class="package-listing-sidebar__content" id="deps1"><a class="link" href="/c/gtfo/p/NAinfini/ForgeCore/dependants/">1<!-- --> other mod</a></div></div>
+        <div class="package-listing-sidebar__item"><div class="package-listing-sidebar__label">Dependants</div>
+          <div class="package-listing-sidebar__content" id="deps0"><a class="link" href="/c/gtfo/p/NAinfini/ForgeCore/dependants/">0<!-- --> other mods</a></div></div>
+      </div>
+      <div class="package-categories-and-tags"><div class="package-categories-and-tags__section">
+        <h4 class="heading heading--variant--primary heading--size--4">Categories</h4>
+        <div class="package-categories-and-tags__body" id="tags">
+          <a class="tag tag--variant--primary tag--size--small tag--hoverable" href="/c/gtfo/?includedCategories=2988">AI Generated</a>
+          <a class="tag tag--variant--primary tag--size--small tag--hoverable" href="/c/gtfo/?includedCategories=48">Libraries</a>
+        </div>
+      </div></div>
+      <div class="markdown" id="readme"><p>AI Generated assets and Libraries live in the README.</p></div>
+      <div class="package-listing-sidebar__content" id="author-link"><a class="link" href="/c/gtfo/p/Someone/Libraries/">Libraries</a></div>
+      <div class="package-listing-sidebar__content" id="not-deps"><a class="link" href="/c/gtfo/p/Someone/Other/">14 other mods</a></div>
+    </body></html>`;
+    const dom = boot(html, 'https://thunderstore.io/c/gtfo/p/NAinfini/ForgeCore/');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    assert.strictEqual(api.page, 'package');
+    assert.strictEqual(d.querySelector('#updated time').textContent, ' 上个月', '详情侧栏更新时间未翻译');
+    assert.strictEqual(d.getElementById('deps').textContent, '14 个其他模组', 'Dependants 拆节点未翻译：' + d.getElementById('deps').textContent);
+    assert.strictEqual(d.getElementById('deps1').textContent, '1 个其他模组', '单数形态');
+    assert.strictEqual(d.getElementById('deps0').textContent, '0 个其他模组', '零值形态');
+    const tags = [...d.querySelectorAll('#tags a')].map(a => a.textContent);
+    assert.deepStrictEqual(tags, ['AI 生成', '库'], '侧栏官方分类标签未复用枚举表：' + tags.join(' / '));
+    assert.deepStrictEqual(
+        [...d.querySelectorAll('#tags a')].map(a => a.getAttribute('href')),
+        ['/c/gtfo/?includedCategories=2988', '/c/gtfo/?includedCategories=48'],
+        '标签链接不得改动'
+    );
+    assert.strictEqual(d.getElementById('readme').textContent, 'AI Generated assets and Libraries live in the README.', 'README 同串不得翻译');
+    assert.strictEqual(d.getElementById('author-link').textContent, 'Libraries', '分类容器外的同名链接不得翻译');
+    assert.strictEqual(d.getElementById('not-deps').textContent, '14 other mods', '非 dependants 链接里的同串不得翻译');
+    api.setEnabled(false);
+    assert.strictEqual(d.querySelector('#updated time').textContent, ' last month');
+    assert.strictEqual(d.getElementById('deps').textContent, '14 other mods');
+    assert.deepStrictEqual([...d.querySelectorAll('#tags a')].map(a => a.textContent), ['AI Generated', 'Libraries']);
+    dom.window.close();
+});
+
+await test('顶栏用户/团队菜单（点击才挂载）：My profile / All Teams 翻译，用户名与同名团队保持原文', async () => {
+    const dom = boot('<!DOCTYPE html><html><body><div id="late"></div></body></html>', 'https://thunderstore.io/c/gtfo/p/NAinfini/ForgeCore/');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    d.getElementById('late').innerHTML = `
+      <div class="dropdown__content">
+        <a class="dropdown__item navigation-header__avatar" href="/settings/linked-accounts/">
+          <span class="navigation-header__dropdown-details">
+            <span class="navigation-header__dropdown-name" id="uname">HawChow</span>
+            <span class="navigation-header__dropdown-profile" id="profile">My profile</span>
+          </span>
+        </a>
+        <a class="dropdown__item navigation-header__dropdown-item" href="/djangoadmin/" id="admin">Admin</a>
+        <div class="navigation-header__teams-dropdown" id="teams">
+          <div class="navigation-header__teams-filter"><input id="filter" placeholder="Filter teams..." aria-label="Filter teams" type="search"></div>
+          <a class="dropdown__item navigation-header__dropdown-item" href="/settings/teams/" id="all-teams">All Teams</a>
+          <div class="navigation-header__teams-list">
+            <a class="dropdown__item navigation-header__dropdown-item" href="/c/gtfo/p/HawChow/" id="team-real">HawChow</a>
+            <a class="dropdown__item navigation-header__dropdown-item" href="/c/gtfo/p/All Teams/" id="team-samename">All Teams</a>
+          </div>
+        </div>
+        <a class="dropdown__item navigation-header__dropdown-item" href="/settings/linked-accounts/" id="settings">Settings</a>
+        <a class="dropdown__item navigation-header__dropdown-item" href="/accounts/logout/" id="logout">Log Out</a>
+      </div>
+      <nav class="mobile-navigation__popover" aria-label="Mobile user menu">
+        <a class="mobile-navigation__avatar" href="/settings/linked-accounts/">
+          <span class="mobile-navigation__user-details">
+            <span class="mobile-navigation__user-name" id="m-uname">HawChow</span>
+            <span class="mobile-navigation__user-profile" id="m-profile">My profile</span>
+          </span>
+        </a>
+        <a class="mobile-navigation__popover-item mobile-navigation__popover--thick" href="/settings/teams/" id="m-all-teams">All Teams</a>
+        <a class="mobile-navigation__popover-item mobile-navigation__popover--thin" href="/c/gtfo/p/All Teams/" id="m-team-samename"><span class="mobile-navigation__popover-text">All Teams</span></a>
+      </nav>`;
+    await wait(0);
+    assert.strictEqual(d.getElementById('profile').textContent, '我的个人主页', 'My profile 未翻译');
+    assert.strictEqual(d.getElementById('uname').textContent, 'HawChow', '用户名不得翻译');
+    assert.strictEqual(d.getElementById('all-teams').textContent, '所有团队', 'All Teams 未翻译');
+    assert.strictEqual(d.getElementById('team-real').textContent, 'HawChow', '真实团队名不得翻译');
+    assert.strictEqual(d.getElementById('team-samename').textContent, 'All Teams', '与界面同名的团队名不得翻译');
+    assert.strictEqual(d.getElementById('admin').textContent, '管理后台', 'Admin 未翻译');
+    assert.strictEqual(d.getElementById('filter').getAttribute('placeholder'), '筛选团队…', 'Filter teams placeholder 未翻译');
+    assert.strictEqual(d.getElementById('filter').getAttribute('aria-label'), '筛选团队', 'Filter teams aria-label 未翻译');
+    assert.strictEqual(d.getElementById('settings').textContent, '设置');
+    assert.strictEqual(d.getElementById('logout').textContent, '退出登录');
+    assert.strictEqual(d.getElementById('m-profile').textContent, '我的个人主页', '移动端 My profile 未翻译');
+    assert.strictEqual(d.getElementById('m-uname').textContent, 'HawChow', '移动端用户名不得翻译');
+    assert.strictEqual(d.getElementById('m-all-teams').textContent, '所有团队', '移动端 All Teams 未翻译');
+    assert.strictEqual(d.getElementById('m-team-samename').textContent, 'All Teams', '移动端同名团队名不得翻译');
+    api.setEnabled(false);
+    assert.strictEqual(d.getElementById('profile').textContent, 'My profile');
+    assert.strictEqual(d.getElementById('all-teams').textContent, 'All Teams');
+    assert.strictEqual(d.getElementById('filter').getAttribute('placeholder'), 'Filter teams...');
+    dom.window.close();
+});
+
+await test('页脚版权行：SSR 整节点与水合拆分插值都只换模板词，年份/主体/href/图标与还原都对', async () => {
+    /* 真实 DOM（2026-12 抓取）：<div class="footer-copyright__footnote">© 2026 Thunderstore and
+     * contributors.<!-- --> <span>This page is<!-- --> <a href="https://github.com/thunderstore-io/
+     * thunderstore-ui/" aria-label="This page is open source, link to Thunderstore UIs Github page"
+     * class="link footer-link footer-link--secondary">open-source ❤</a></span></div> */
+    const footnote = (holder) => `<div class="footer-copyright__footnote" id="fn">© 2026 ${holder} and contributors.<!-- --> <span>This page is<!-- --> <a href="https://github.com/thunderstore-io/thunderstore-ui/" aria-label="This page is open source, link to Thunderstore UIs Github page" class="link footer-link footer-link--secondary" id="os">open-source ❤</a></span></div>`;
+    const html = `<!DOCTYPE html><html><body>
+      <footer class="footer__section footer__section--copyright"><div class="footer__inner"><div class="footer-copyright">${footnote('Thunderstore')}</div></div></footer>
+      <p id="plain">This page is a footnote about © 2026 Somebody and contributors.</p>
+    </body></html>`;
+    const dom = boot(html, 'https://thunderstore.io/c/gtfo/');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    const link = d.getElementById('os');
+    const original = '© 2026 Thunderstore and contributors. This page is open-source ❤';
+
+    /* ① SSR 整节点形态 */
+    assert.strictEqual(d.getElementById('fn').textContent, '© 2026 Thunderstore 及贡献者。 本页 开源 ❤',
+        '整节点版权行未按模板翻译：' + d.getElementById('fn').textContent);
+    assert.strictEqual(link.getAttribute('href'), 'https://github.com/thunderstore-io/thunderstore-ui/', 'href 不得改动');
+    assert.strictEqual(link.getAttribute('aria-label'), '本页面为开源项目，查看 Thunderstore UI 的 GitHub 页面', 'aria-label 未翻译');
+    assert.strictEqual(d.getElementById('os'), link, '内联链接节点身份不得改变');
+    /* 负例：普通文本里的同串不是页脚，不得翻译 */
+    assert.strictEqual(d.getElementById('plain').textContent, 'This page is a footnote about © 2026 Somebody and contributors.', '页脚外的同串不得翻译');
+
+    /* ② 关闭逐字还原 */
+    api.setEnabled(false);
+    assert.strictEqual(d.getElementById('fn').textContent, original, '关闭后未逐字还原页脚');
+    assert.strictEqual(d.getElementById('os'), link, '还原后内联链接仍是同一节点');
+    api.setEnabled(true);
+    assert.strictEqual(d.getElementById('fn').textContent, '© 2026 Thunderstore 及贡献者。 本页 开源 ❤');
+
+    /* ③ 水合把年份与主体拆成多个节点（截图里的 Overwolf Ltd） */
+    d.querySelector('.footer-copyright').innerHTML =
+        '<div class="footer-copyright__footnote" id="fn">© <!-- -->2026<!-- --> Overwolf Ltd and contributors.<!-- --> <span>This page is<!-- --> <a href="https://github.com/thunderstore-io/thunderstore-ui/" aria-label="This page is open source, link to Thunderstore UIs Github page" class="link footer-link footer-link--secondary" id="os">open-source ❤</a></span></div>';
+    await wait(0);
+    assert.strictEqual(d.getElementById('fn').textContent, '© 2026 Overwolf Ltd 及贡献者。 本页 开源 ❤',
+        '水合拆分形态未翻译：' + d.getElementById('fn').textContent);
+    assert.strictEqual(d.getElementById('os').getAttribute('href'), 'https://github.com/thunderstore-io/thunderstore-ui/', '重绘后 href 不得改动');
+    dom.window.close();
+});
+
 console.log('\n' + passed + ' passed, ' + failures.length + ' failed');
 if (failures.length) {
     for (const f of failures) console.error('\n--- ' + f.name + '\n' + (f.error && f.error.stack || f.error));

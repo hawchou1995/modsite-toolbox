@@ -415,6 +415,26 @@ const TS_ENUM_ZH = Object.freeze({
     'Language: CN': '语言：中文',
 });
 
+/* ---------------- 上传页表单区六条静态说明（/package/create/） ----------------
+ * 生产 DOM（2026-12 抓取，见 docs/evidence/thunderstore-detail-2026-12.md）：
+ *   <section class="form-section"><header class="form-section__header">
+ *     <div class="form-section__header-texts">
+ *       <h3 class="heading heading--variant--primary heading--size--3">Upload file</h3>
+ *       <div class="form-section__description">Upload your package as a ZIP file.</div>
+ *     </div></header>…
+ * 六条说明全在 .form-section__description 里，而站点全局 ignore 带 [class*="description"]，
+ * 默认整棵子树跳过（含 README/描述这类真 UGC）。真正放行的是下面 scoped 里那条
+ * 「只在 .form-section__header-texts 内 + 显式 allow」的规则，范围就是这六个静态说明容器。
+ * 译文唯一来源在这里；upload 分组的词条从本表展开，避免两处维护。 */
+const TS_UPLOAD_HELP_ZH = Object.freeze({
+    'Upload your package as a ZIP file.': '请将软件包以 ZIP 文件格式上传。',
+    'Select the team you want your package to be associated with.': '选择要与此软件包关联的团队。',
+    'Select communities you want your package to be listed under.': '选择要列出此软件包的社区。',
+    'Select descriptive categories to help people discover your package.': '选择描述性分类，方便其他人发现你的软件包。',
+    'Select if your package contains NSFW material. An "NSFW" -tag will be applied to your package.': '请选择软件包是否包含 NSFW 内容；选中后将为软件包添加“NSFW”标签。',
+    'Double-check your selections and hit "Submit" when you\'re ready!': '请仔细核对所选内容，确认无误后点击“提交”！',
+});
+
 SITES.push({
     id: 'thunderstore',
     name: 'Thunderstore',
@@ -703,13 +723,16 @@ SITES.push({
 
         /* ---------------- 上传页 /package/create/ ---------------- */
         upload: {
+            /* 上传页表单区六条静态说明（生产 DOM 是 .form-section__header-texts 里的
+             * .form-section__description）。站点全局 ignore 带 [class*="description"]，
+             * 实际生效走下面 scoped 规则里的 allow；译文只维护 TS_UPLOAD_HELP_ZH 一处。 */
+            ...TS_UPLOAD_HELP_ZH,
             'Upload': '上传',
             'Package name': '包名',
             'Community': '社区',
             'Submit': '提交',
             'Cancel': '取消',
             'Upload file': '上传文件',
-            'Upload your package as a ZIP file.': '请将软件包以 ZIP 文件格式上传。',
             'Need help formatting your package? Check out the': '需要帮助格式化软件包？请查看',
             'Thunderstore wiki': 'Thunderstore Wiki',
             'Review your readme before upload using the': '上传前请先检查 README，并使用',
@@ -719,19 +742,14 @@ SITES.push({
             'Choose or drag ZIP file here': '选择或将 ZIP 文件拖到此处',
             '10GB max': '最大 10 GB',
             'Team': '团队',
-            'Select the team you want your package to be associated with.': '选择要与此软件包关联的团队。',
             'Select team': '选择团队',
-            'Select communities you want your package to be listed under.': '选择要列出此软件包的社区。',
             'Select communities': '选择社区',
-            'Select descriptive categories to help people discover your package.': '选择描述性分类，方便其他人发现你的软件包。',
             'Contains NSFW content': '包含 NSFW 内容',
-            'Select if your package contains NSFW material. An "NSFW" -tag will be applied to your package.': '请选择软件包是否包含 NSFW 内容；选中后将为软件包添加“NSFW”标签。',
             'No': '否',
             'Yes': '是',
             'No teams available?': '没有可用的团队？',
             'Create team': '创建团队',
             'Select a community to view available categories': '选择一个社区以查看可用分类',
-            'Double-check your selections and hit "Submit" when you\'re ready!': '请仔细核对所选内容，确认无误后点击“提交”！',
             'Reset': '重置',
             'Select categories': '选择分类',
             'Drop ZIP file here': '将 ZIP 文件拖放到此处',
@@ -814,6 +832,120 @@ SITES.push({
             include: 'Filters',
             dict: TS_ENUM_ZH,
         },
+        /* ---------------- 上传页表单区六条静态说明（v1.0.11） ----------------
+         * 生产 DOM 在 .form-section__header-texts 里，容器 .form-section__description 命中
+         * 站点全局 ignore 的 [class*="description"]，默认整棵跳过。这里用 allow 只放行
+         * 这六个说明容器（词表见 TS_UPLOAD_HELP_ZH），README / 描述 / 卡片摘要等 UGC 不放行。 */
+        {
+            pages: 'upload',
+            selector: '.form-section__header-texts .form-section__description',
+            allow: '.form-section__header-texts .form-section__description',
+            dict: TS_UPLOAD_HELP_ZH,
+        },
+        /* ---------------- 详情页侧栏官方分类标签（v1.0.11） ----------------
+         * <div class="package-categories-and-tags__body"><a class="tag …"
+         *   href="/c/gtfo/?includedCategories=2988">AI Generated</a>…
+         * 与卡片徽标是同一类结构锚点（链接里带 includedCategories=），复用同一张冻结枚举表。
+         * README、卡片标题、作者名、任何链接文字里的同串都在容器外，一个字节都不动。 */
+        {
+            pages: 'all',
+            selector: '.package-categories-and-tags__body',
+            include: 'CardPackageTags',
+            dict: TS_ENUM_ZH,
+        },
+        /* ---------------- 统计提示（Radix Tooltip portal，v1.0.11） ----------------
+         * 卡片统计是 Radix Tooltip，悬浮/focus 才把内容挂到 body：
+         *   <div class="tooltip" data-state="delayed-open">6,685 Downloads<svg class="__arrow">
+         * 卡片模板 ${format(count)} Downloads / ${format(count)} Likes（千分位、恒复数），
+         * 详情侧栏同一组件给的是全小写单复数 "6,685 downloads" / "0 likes"，
+         * 社区卡片还有 "1,234 Packages"。规则只在这个 portal 容器里生效，数字（含逗号）原样保留。 */
+        {
+            pages: 'all',
+            selector: '.tooltip',
+            patterns: [
+                [/^([\d.,]+)\s+downloads?$/i, '$1 次下载'],
+                [/^([\d.,]+)\s+likes?$/i, '$1 个赞'],
+                [/^([\d.,]+)\s+packages?$/i, '$1 个软件包'],
+            ],
+        },
+        /* ---------------- 顶栏用户 / 团队菜单（点击才挂载，v1.0.11） ----------------
+         * <a class="dropdown__item navigation-header__avatar">
+         *   <span class="navigation-header__dropdown-name">HawChow</span>          ← 用户名，不动
+         *   <span class="navigation-header__dropdown-profile">My profile</span>    ← 只翻这个
+         * 团队二级菜单 <div class="navigation-header__teams-dropdown"> 里 "All Teams" 与团队名
+         * 用的是同一个 class，团队项链接是 /c/<社区>/p/<团队>/，用 :not([href*="/p/"]) 排除，
+         * 因此真的叫 All Teams 的团队不会被翻。移动端 popover 同理（nav.mobile-navigation__popover）。 */
+        {
+            pages: 'all',
+            selector: '.navigation-header__dropdown-profile, .mobile-navigation__user-profile',
+            dict: { 'My profile': '我的个人主页' },
+        },
+        {
+            pages: 'all',
+            selector: '.navigation-header__teams-dropdown a:not([href*="/p/"]), ' +
+                '[class*="mobile-navigation__popover"] a:not([href*="/p/"])',
+            dict: { 'All Teams': '所有团队' },
+        },
+        {
+            pages: 'all',
+            selector: '.navigation-header__teams-filter',
+            dict: { 'Filter teams...': '筛选团队…', 'Filter teams': '筛选团队' },
+        },
+        {
+            pages: 'all',
+            selector: 'a[href="/djangoadmin/"]',
+            dict: { 'Admin': '管理后台' },
+        },
+        /* ---------------- 页脚版权与开源行（v1.0.11） ----------------
+         * <div class="footer-copyright__footnote">© <年份> <版权主体> and contributors.<!-- -->
+         *   <span>This page is<!-- --> <a href="https://github.com/thunderstore-io/thunderstore-ui/"
+         *     aria-label="This page is open source, link to Thunderstore UIs Github page"
+         *     class="link footer-link footer-link--secondary">open-source ❤</a></span></div>
+         * 年份与版权主体（Thunderstore / Overwolf Ltd …）是插值，原样保留；只修模板词与内联链接文字，
+         * href / aria-label 宿主 / 图标节点都不动。规则只作用于这个 footnote 容器，
+         * 不做全站通用英文碎片替换。 */
+        {
+            pages: 'all',
+            selector: '.footer-copyright__footnote',
+            /* aria-label 用的是 community/global 里已有的同键词条（同一个组件），这里不重复定义。 */
+            dict: {
+                'This page is': '本页',
+                'open-source ❤': '开源 ❤',
+            },
+            patterns: [
+                [/^© (\d{4}) (.+) and contributors\.$/, '© $1 $2 及贡献者。'],
+            ],
+        },
+        /* ---------------- 相对时间里的无数字变体（v1.0.11） ----------------
+         * 站点 bundle 的 humanize 表是 numeric:'auto' 语义：1 个单位的过去式输出
+         * yesterday / last week / last month / last year，minute 与 hour 输出
+         * "a minute ago" / "an hour ago"。这些词本身很普（用户名、团队名、标题都可能是），
+         * 所以只认站点相对时间组件的结构锚点 <time datetime>，不做全局替换；
+         * 带数字的 "3 days ago" 一类沿用下面的全局正则（原有行为不动）。 */
+        {
+            pages: 'all',
+            selector: 'time[datetime]',
+            patterns: [
+                [/^yesterday$/i, '昨天'],
+                [/^last week$/i, '上周'],
+                [/^last month$/i, '上个月'],
+                [/^last year$/i, '去年'],
+                [/^an?\s+minute ago$/i, '1 分钟前'],
+                [/^an?\s+hour ago$/i, '1 小时前'],
+            ],
+        },
+        /* ---------------- 详情侧栏 Dependants 计数（v1.0.11） ----------------
+         * <a class="link" href="…/dependants/">14<!-- --> other mods</a>
+         * 站方模板固定用复数（0/1 也不换词）。单文本节点形态走这条规则；
+         * SSR/水合把数字与 “other mods” 拆成两个文本节点时由 engine 的
+         * translateSplitOtherModsCounter 处理（只扫 href 含 /dependants 的链接）。 */
+        {
+            pages: 'all',
+            selector: 'a[href*="/dependants"]',
+            patterns: [
+                [/^([\d,]+)\s+other mods?$/i, '$1 个其他模组'],
+            ],
+        },
     ],
 
     /* ---------------- 正则组 ---------------- */
@@ -848,7 +980,6 @@ SITES.push({
             .replace(/UPLOAD_FAILED:\s*Network error/gi, '网络错误')
             .replace(/UPLOAD_FAILED:\s*HTTP error:\s*(\d+)/gi, 'HTTP 错误：$1')
             .replace(/ETAG_MISSING:\s*ETAG missing on part upload:\s*(\d+)/gi, '分片 $1 缺少 ETag。')],
-        // 相对时间
         [/^just now$/i, '刚刚'],
         [/^(\d+)\s*second(s)? ago$/i, '$1 秒前'],
         [/^(\d+)\s*minute(s)? ago$/i, '$1 分钟前'],

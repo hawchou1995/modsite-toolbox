@@ -940,15 +940,25 @@ await test('静态装配：分区 55 条、分类 370 条都能由 scoped 规则
     const categoryRule = rules.find(r => r.include === 'Categories');
     assert.ok(sectionRule, '缺少 include=Sections 的上下文规则');
     assert.ok(categoryRule, '缺少 include=Categories 的上下文规则');
-    /* 维护性断言：四条 scoped 规则必须引用**同一个**冻结对象，改一处即全改 */
-    assert.strictEqual(rules.length, 4, 'scoped 规则数应为 4（Sections/Categories/CardPackageTags/Filters），实际 ' + rules.length);
-    for (const r of rules) {
-        assert.strictEqual(r.dict, rules[0].dict, '规则 ' + r.include + ' 的 dict 不是同一个对象（被复制了）');
+    /* 维护性断言：枚举类 scoped 规则（Sections / Categories / 卡片徽标 / 详情页分类标签 / 移动端抽屉）
+     * 必须引用**同一个**冻结对象，改一处即全改；其余固定 UI 规则（上传页表单说明、统计提示、
+     * 顶栏菜单、页脚、相对时间、Dependants 计数）各带自己的小词表/正则，不参与这张表，
+     * 但必须带选择器锚点（无锚点 = 全局无界生效）。 */
+    const ENUM_INCLUDES = ['Sections', 'Categories', 'CardPackageTags', 'Filters'];
+    const enumRules = rules.filter(r => ENUM_INCLUDES.indexOf(r.include) !== -1);
+    assert.strictEqual(enumRules.length, 5,
+        '枚举类 scoped 规则应为 5 条（Sections/Categories/卡片徽标/详情页分类标签/Filters），实际 ' + enumRules.length);
+    assert.ok(rules.length > enumRules.length, '固定 UI 小规则应各有独立词表：' + rules.length);
+    for (const r of enumRules) {
+        assert.strictEqual(r.dict, enumRules[0].dict, '规则 ' + r.include + ' 的 dict 不是同一个对象（被复制了）');
         assert.ok(Object.isFrozen(r.dict), '共享表必须是 Object.freeze 冻结对象');
         assert.ok(r.include, '规则 ' + r.selector + ' 缺少 include 锚点');
     }
-    assert.strictEqual(Object.keys(rules[0].dict).length, 398, '共享表应为 398 条（分区/分类去重 397 + 移动端抽屉标题 Filters）');
-    assert.strictEqual(rules[0].dict['Filters'], '筛选器', '移动端筛选抽屉标题 Filters 词条缺失');
+    for (const r of rules) {
+        assert.ok(r.selector, '固定 UI 规则缺少选择器锚点');
+    }
+    assert.strictEqual(Object.keys(enumRules[0].dict).length, 398, '共享表应为 398 条（分区/分类去重 397 + 移动端抽屉标题 Filters）');
+    assert.strictEqual(enumRules[0].dict['Filters'], '筛选器', '移动端筛选抽屉标题 Filters 词条缺失');
     /* 三条规则共用同一张枚举表：分区 55 条必须全部在内（多余的是分类/分组标题），
      * 且分区与分类规则对该键的译文必须完全一致（同一服务端枚举，不允许两套译法）。 */
     for (const key of ALL_SECTIONS) {

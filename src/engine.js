@@ -19,7 +19,9 @@ const CONFIG = {
         'TEXTAREA', 'SVG', 'CANVAS', 'TEMPLATE', 'IFRAME'],
     DEBOUNCE: 80,
     // 依赖「父容器完整文本」才能判定的条目：文本/属性就地改写时按最近的上下文容器补一次
-    CONTEXT_SELECTOR: '.package-count, .result-count, .tabs-item, .page-header__heading',
+    // 依赖「父容器完整文本」才能判定的条目：文本/属性就地改写时按最近的上下文容器补一次
+    CONTEXT_SELECTOR: '.package-count, .result-count, .tabs-item, .page-header__heading, ' +
+        '[class*="package-listing-sidebar__content"], .footer-copyright__footnote',
     CJK: /[\u4e00-\u9fff\u3040-\u30ff]/,
 };
 
@@ -589,6 +591,98 @@ function translateSplitPackageListingSummary(root) {
     }
 }
 
+/* 详情侧栏 Dependants 链接在 SSR / 水合后是「数字」+「 other mods」两个文本节点：
+ *   <a class="link" href="…/dependants/">14<!-- --> other mods</a>
+ * 站方模板固定用复数（0/1 也不换词），中文统一写成「<数字> 个其他模组」。
+ * 只在 href 指向 /dependants 的链接里做；描述、README、评论里的同串一律不动。 */
+function translateSplitOtherModsCounter(root) {
+    if (!root || !root.querySelectorAll) return;
+    const totalRe = /^\d[\d,]* other mods?$/i;
+    const doc = root.ownerDocument || root;
+
+    /* 只取目标链接本身，不为这一条遍历全站节点：
+     * root 可能就是链接（动态插入），否则在子树里按 href 精确找。 */
+    const links = [];
+    if (root.nodeType === 1 && root.matches && root.matches('a[href*="/dependants"]')) links.push(root);
+    for (const found of root.querySelectorAll('a[href*="/dependants"]')) links.push(found);
+    if (!links.length) return;
+
+    for (const el of links) {
+        if (isIgnored(el)) continue;
+        if (el.tagName !== 'A') continue;
+        if (!totalRe.test(normalize(el.textContent || ''))) continue;
+        let nestedMatch = false;
+        for (const child of el.children) {
+            if (totalRe.test(normalize(child.textContent || ''))) { nestedMatch = true; break; }
+        }
+        if (nestedMatch) continue;
+
+        const walker = doc.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */, null);
+        let node = walker.nextNode();
+        while (node) {
+            const raw = node.nodeValue || '';
+            if (/^other mods?$/i.test(normalize(raw))) {
+                const lead = raw.match(/^\s*/)[0];
+                const trail = raw.match(/\s*$/)[0];
+                const value = lead + '个其他模组' + trail;
+                if (value !== raw) {
+                    if (!State.originals.has(node)) State.originals.set(node, raw);
+                    State.writing = true;
+                    node.nodeValue = value;
+                    State.writing = false;
+                    State.lastWritten.set(node, value);
+                    State.stats.nodes++;
+                }
+            }
+            node = walker.nextNode();
+        }
+    }
+}
+
+/* 页脚版权行：SSR 是单个文本节点（"© 2026 Thunderstore and contributors."），
+ * React 水合可能把年份 / 主体拆成多个节点（"© " + "2026" + " Thunderstore and contributors."）。
+ * 年份与版权主体是插值，逐字节保留；只把模板词尾 "and contributors." 换成「及贡献者。」。
+ * 只在 .footer-copyright__footnote 容器里做，且容器文本必须以 © + 年份开头，避免误伤别处。 */
+function translateSplitCopyrightFootnote(root) {
+    if (!root || !root.querySelectorAll) return;
+    if (!State.site || State.site.id !== 'thunderstore') return;
+    const targets = [];
+    if (root.matches && root.matches('.footer-copyright__footnote')) targets.push(root);
+    for (const el of root.querySelectorAll('.footer-copyright__footnote')) targets.push(el);
+    if (!targets.length) return;
+    const doc = root.ownerDocument || root;
+
+    for (const host of targets) {
+        if (isIgnored(host)) continue;
+        const whole = normalize(host.textContent || '');
+        if (!/^© \d{4} /.test(whole) || whole.indexOf('contributors') === -1) continue;
+
+        const walker = doc.createTreeWalker(host, 4 /* NodeFilter.SHOW_TEXT */, null);
+        let node = walker.nextNode();
+        while (node) {
+            const raw = node.nodeValue || '';
+            let value = raw;
+            /* 三种真实形态都只换模板词尾：
+             *   ① 整句单节点 "© 2026 Thunderstore and contributors."（SSR 字符串模板）
+             *   ② 年份拆开后的 " Thunderstore and contributors."（React 水合把 {year} 提出来）
+             *   ③ 只剩 " and contributors." 的词尾节点
+             * 前缀（©、年份、版权主体）逐字节保留。 */
+            /* 末尾空白（水合后可能是 " Overwolf Ltd and contributors. "）也要逐字节保留 */
+            const tail = raw.match(/and contributors\.(\s*)$/);
+            if (tail) value = raw.slice(0, tail.index) + '及贡献者。' + tail[1];
+            if (value !== raw) {
+                if (!State.originals.has(node)) State.originals.set(node, raw);
+                State.writing = true;
+                node.nodeValue = value;
+                State.writing = false;
+                State.lastWritten.set(node, value);
+                State.stats.nodes++;
+            }
+            node = walker.nextNode();
+        }
+    }
+}
+
 /* Required 计数在 React SSR 中被注释拆成 "Required (" / 数字 / ")"；
  * 仅在完整计数容器吻合时翻译，避免误碰 UGC 里的普通单词。 */
 function translateSplitRequiredCounter(root) {
@@ -662,6 +756,8 @@ function scanRoot(root) {
     translateSplitResultCounter(root);
     translateSplitRequiredCounter(root);
     translateSplitPackageListingSummary(root);
+    translateSplitOtherModsCounter(root);
+    translateSplitCopyrightFootnote(root);
 
     if (root.querySelectorAll) {
         const sel = CONFIG.ATTRS.map(a => '[' + a + ']').join(',');
@@ -706,6 +802,8 @@ function translateContext(el) {
     translateSplitRequiredCounter(el);
     translateSplitPackageListingSummary(el);
     translateHeaderNamePrefix(el);
+    translateSplitOtherModsCounter(el);
+    translateSplitCopyrightFootnote(el);
 }
 
 function startObserver() {
