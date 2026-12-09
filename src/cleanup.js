@@ -145,6 +145,71 @@ const TS_PROMO_SELECTORS = [
     '.community-promo',
 ];
 
+/* ---- mod.io ----
+ * 取证：2026-12 https://mod.io/ 官方首页页尾的独立站方推广块（组件结构 + 文案 + 落点三重标识）。
+ * 实机 DOM（剥离 Twind 动画类后原样保留类名层级）：
+ *   <main>
+ *     <div class="mod-homepage-width tw-text-center">                      ← 候选外壳（父节点是 MAIN）
+ *       <p class="mod-h2 tw-max-w-lg tw-mx-auto tw-mb-4 sm:tw-mb-8">Let's unlock your game's community potential</p>
+ *       <p class="mod-text-p-h6 tw-mb-4 sm:tw-mb-8">Want to know more about what we can do for your game or a demo?</p>
+ *       <div class="tw-flex …">
+ *         <button …><span class="tw-transform …">Get started</span></button>
+ *         <a class="… mod-btn mod-btn-secondary …" href="/contact">Chat to our team</a>
+ *       </div>
+ *     </div>
+ * 只看类名不够：首屏 hero 也是 <div class="mod-homepage-width tw-relative …">（另一段，内含
+ * 同文案的 Get started / Chat to our team），nav 与页脚里的 Contact 是站点正常联系入口。
+ * 因此这里走 guarded 规则，选择器只负责定位候选外壳，是否真隐藏由 modioHomeCtaBlock 逐条判定：
+ *   ① 组件结构：MAIN 的直接子 + p.mod-h2 与 p.mod-text-p-h6 两段子标题 + 一个真实 button；
+ *   ② 文案：块内有实测的 demo 问句；
+ *   ③ 落点：块内有指向 mod.io 站内 /contact、文字为 Chat to our team 的 CTA。
+ * 三项同时成立才隐藏整块；关闭开关时只移除标记属性与样式表，块内节点一个都不删。
+ * 页面其它区域（首屏、游戏卡、Cookie 选择、导航/页脚联系入口）都不匹配，也不会被标记。
+ * 判定要能扛住本脚本自己的汉化：CTA 文字被翻成「联系我们团队」后仍需命中，
+ * 因此标签按中英双态比对（`Chat to our team` / 汉化后的固定译法），href 与结构不受汉化影响。 */
+const MODIO_HOME_CTA_SELECTOR = 'div.mod-homepage-width.tw-text-center';
+/* CTA 标签中英双态：英文原文 + 本站词库里 Chat to our team 的固定译法。
+ * 汉化开启后（cleanupBoot 先跑，翻译后观察器还会重判）CTA 文字可能已经是中文，
+ * 只认英文会让「关闭再打开」时判定失败。 */
+const MODIO_HOME_CTA_LABELS = ['chat to our team', '联系我们团队'];
+
+function modioDirectChild(el, tag, cls) {
+    if (!el || !el.children) return false;
+    for (const child of el.children) {
+        if (child.tagName !== tag) continue;
+        if (!cls || (child.classList && child.classList.contains(cls))) return true;
+    }
+    return false;
+}
+
+function modioHomeCtaBlock(el) {
+    if (!el || el.tagName !== 'DIV' || !el.classList) return false;
+    if (!el.classList.contains('mod-homepage-width') || !el.classList.contains('tw-text-center')) return false;
+    if (!el.parentElement || el.parentElement.tagName !== 'MAIN') return false;
+    /* ① 组件结构：大标题 + 副标题两段，且带真实按钮控件 */
+    if (!modioDirectChild(el, 'P', 'mod-h2')) return false;
+    if (!modioDirectChild(el, 'P', 'mod-text-p-h6')) return false;
+    let hasButton = false;
+    try { hasButton = !!el.querySelector('button'); } catch (e) { hasButton = false; }
+    if (!hasButton) return false;
+    /* ② 文案：整块文本里必须有实测的 demo 问句 */
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!/Want to know more about what we can do for your game or a demo\?/.test(text)) return false;
+    /* ③ 落点：块内的 CTA 必须指向 mod.io 站内 /contact，文案与实测一致 */
+    let links = [];
+    try { links = el.querySelectorAll('a[href]'); } catch (e) { return false; }
+    for (const a of links) {
+        const label = (a.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (MODIO_HOME_CTA_LABELS.indexOf(label) === -1) continue;
+        let u = null;
+        try { u = new URL(a.getAttribute('href'), location.href); } catch (e) { u = null; }
+        if (!u || !/(^|\.)mod\.io$/i.test(u.hostname)) continue;
+        if (u.pathname.replace(/\/+$/, '') !== '/contact') continue;
+        return true;
+    }
+    return false;
+}
+
 const CLEANUP_RULES = {
     nexus: {
         ads: NX_AD_SELECTORS.concat(NX_PROMO_SELECTORS, NX_PROMO_CTA_SELECTORS),
@@ -153,6 +218,13 @@ const CLEANUP_RULES = {
         banners: [],
     },
     thunderstore: { ads: TS_AD_SELECTORS.concat(TS_PROMO_SELECTORS), guarded: [], banners: [] },
+    modio: {
+        /* 未观测到第三方广告网络单元，因此不写任何宽泛选择器；只有一条 guarded 的站方推广块，
+         * 判定全部在 modioHomeCtaBlock 里（结构 + 文案 + 落点三重标识）。 */
+        ads: [],
+        guarded: [{ selector: MODIO_HOME_CTA_SELECTOR, require: modioHomeCtaBlock, why: 'homepage-cta' }],
+        banners: [],
+    },
 };
 
 /* 样式表内容：每个选择器单独一条，便于在测试里逐条核对；

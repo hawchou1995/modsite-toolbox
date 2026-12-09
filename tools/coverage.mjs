@@ -22,7 +22,7 @@ if (!siteId || !file) {
 }
 
 const ctx = vm.createContext({ console });
-for (const rel of ['src/locals/_registry.js', 'src/locals/thunderstore.js', 'src/locals/nexus.js']) {
+for (const rel of ['src/locals/_registry.js', 'src/locals/thunderstore.js', 'src/locals/nexus.js', 'src/locals/modio.js']) {
     vm.runInContext(readFileSync(join(ROOT, rel), 'utf8'), ctx, { filename: rel });
 }
 

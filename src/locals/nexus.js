@@ -268,6 +268,12 @@ SITES.push({
     id: 'nexus',
     name: 'Nexus Mods',
     match: /(^|\.)nexusmods\.com$/,
+    /* 元数据可达性：一方 HTML 页全在这 8 个主机上，@match 必须逐条覆盖
+     * （next 的接口/资源路径由 detect 判成 asset，不启动引擎）。 */
+    hosts: [
+        'www.nexusmods.com', 'nexusmods.com', 'users.nexusmods.com', 'forums.nexusmods.com',
+        'help.nexusmods.com', 'wiki.nexusmods.com', 'api-docs.nexusmods.com', 'next.nexusmods.com',
+    ],
 
     /* 硬 UGC：即便落在被 allow 放行的固定容器（页头门户 / 页脚）里，也一律保持原文。
      * 模组标题、作者链接、描述/README 正文、文件名、代码块都是用户内容。 */
@@ -289,6 +295,9 @@ SITES.push({
         '[class*="comment"]', '[class*="Comment"]',
         '[class*="markdown"]', '[class*="prose"]',
         '[class*="mod-title"]', '[class*="file-name"]',
+        /* 旧文件页的文件名是 <dt class="file-expander-header"><div><p>文件名</p>，
+         * 没有 file-name 类名：作者给文件起名 Manual download / Optional files 也必须原样。 */
+        'dt.file-expander-header p',
         // 2026 新前端的卡片结构（data-e2eid 稳定标识）：标题/作者/摘要都是 UGC
         '[data-e2eid="mod-tile-title"]', '[data-e2eid="mod-tile-summary"]', '[data-e2eid="user-link"]',
         // 游戏名链接仍整棵跳过；卡片上的分类元数据是同一 URL 族里的固定 UI，单独放行
@@ -306,6 +315,13 @@ SITES.push({
         if (host.indexOf('users.nexusmods.com') === 0) return 'account';
         if (host.indexOf('forums.nexusmods.com') === 0) return 'forums';
         if (host.indexOf('help.nexusmods.com') === 0 || host.indexOf('wiki.nexusmods.com') === 0 || host.indexOf('api-docs.nexusmods.com') === 0) return 'support';
+        /* next.nexusmods.com 是一方上传/管理应用（导航里的 UPLOAD A MOD 就指向它）。
+         * 只在这里补「非 HTML」判定（接口/静态资源/下载流 → asset，引擎不启动）；
+         * 其余路径继续走下面的页型判定，行为与放宽 @match 之前完全一致。 */
+        if (host.indexOf('next.nexusmods.com') === 0) {
+            if (/^\/(?:api|assets|_next|static|downloads?)\//.test(path)) return 'asset';
+            if (/\.(?:json|js|css|map|png|jpe?g|webp|avif|svg|ico|woff2?|zip|7z|rar)$/i.test(path)) return 'asset';
+        }
         if (path === '/' || path === '') return 'home';
         if (/^\/games\/[^/]+\/mods\/\d+/.test(path)) return 'mod';
         if (/^\/[^/]+\/mods\/\d+/.test(path)) return 'mod';          // 旧版详情页
@@ -320,6 +336,9 @@ SITES.push({
         if (path.indexOf('/users/') === 0) return 'account';
         return 'global';
     },
+
+    /* 非 HTML 页型：@match 覆盖到一方域名后，接口/下载/静态资源不启动引擎（见 engine 的 siteSkipPage） */
+    skipPages: ['asset'],
 
     dict: {
         /* ---------------- 全站：顶部导航 / 页脚 ---------------- */
@@ -628,6 +647,18 @@ SITES.push({
             'Hide adult content': '隐藏成人内容',
             'Highest rated': '评分最高',
             'Collections per page': '每页合集数',
+
+            /* ---------------- 合集页头部（v1.0.12） ----------------
+             * 实机 DOM（2026-12 抓取 /games/skyrimspecialedition/collections）：
+             *   <h1 …><span class="line-clamp-2 break-words">Skyrim Special Edition collections</span></h1>
+             *   <h3 class="text-body-lg text-neutral-subdued"><span>Install hundreds of mods with the click of a button. </span>
+             *     <a class="nxm-link …" href="https://modding.wiki/en/nexusmods/collections/about">Learn more about collections</a><span>.</span></h3>
+             * 游戏名是插值：h1 只换「 collections」后缀（scoped 规则），游戏名一个字节不动。 */
+            'Install hundreds of mods with the click of a button.': '一键安装数百个模组。',
+            'Learn more about collections': '了解合集的运作方式',
+            /* 合集徽章（站点官方标注，实测 <p class="… bg-info-weak …"><svg/><span>Easy install</span></p>） */
+            'Easy install': '一键安装',
+            'Highly reliable setup and install.': '安装与配置高度可靠。',
         },
 
         /* ---------------- 图片与视频列表 ---------------- */
@@ -901,6 +932,26 @@ SITES.push({
             'Adult content': '成人内容',
             'This mod is not supported on older versions': '此模组不支持旧版本',
             'LEARN MORE': '了解更多',
+
+            /* ---------------- FILES 标签页（v1.0.12） ----------------
+             * 实机 DOM（2026-12 抓取 /skyrimspecialedition/mods/266?tab=files）：
+             *   <div id="mod_files" class="container tab-files …">
+             *     <div id="file-container-main-files" class="tabbed-section tabbed-block files-tabs">
+             *       <div class="file-category-header"><h2>Main files</h2></div>
+             *       <dl class="accordion"><dt class="file-expander-header" data-name="…">
+             *         <div><div class="result safe">…</div>
+             *           <p>Unofficial Skyrim Special Edition Patch</p>      ← 文件名（UGC，见 ignore）
+             *           <div class="file-download-stats"><ul class="stats">
+             *             <li class="stat-uploaddate"><div class="statitem">
+             *               <div class="titlestat">Date uploaded</div><div class="stat">…
+             * 分段标题、文件动作、下载方式、元数据标签全部只走 scoped 规则（见文件末尾），
+             * 不进页词库：文件名/描述正文里恰好叫 "Manual download" 的串必须保持原文。 */
+            /* 新前端（/games/<game>/mods/<id>）的 AI 声明标签，取自站点公开 i18n 词表
+             * （aiUsages.generated / assisted / media）；样例模组未触发该声明，DOM 位置未验证，
+             * 因此只放进 mod 页词库，不做全局替换。 */
+            'AI-Generated': 'AI 生成',
+            'AI Assisted': 'AI 辅助',
+            'AI Media': 'AI 媒体',
         },
 
         /* ---------------- 账号页 users.nexusmods.com ---------------- */
@@ -1103,6 +1154,91 @@ SITES.push({
                 'footer[aria-label="Desktop footer"] a[href*="/news"]',
             dict: NX_NAV_VOCAB,
             patterns: [[/^(.+) \(([\d,]+)\)$/, nxNavCounted]],
+        },
+        /* ---------------- 旧文件页 FILES 分段与动作（v1.0.12） ----------------
+         * 实机 DOM（见 docs/evidence/nexus-files-collections-2026-12.md）：
+         *   <div class="file-category-header"><h2>Main files</h2></div>
+         * 分段标题（Main files / Update files / Optional files / Old files /
+         * Miscellaneous files / Archived files / Deleted files）只在 #mod_files 里翻，
+         * 别的页面、mod 标题、描述正文里的同串一个字节都不动。 */
+        {
+            pages: ['mod'],
+            selector: '#mod_files .file-category-header h2',
+            dict: {
+                'Main files': '主文件',
+                'Update files': '更新文件',
+                'Optional files': '可选文件',
+                'Old files': '旧版文件',
+                'Miscellaneous files': '杂项文件',
+                'Archived files': '归档文件',
+                'Deleted files': '已删除文件',
+            },
+        },
+        {
+            /* 文件卡片的元数据标签：<div class="titlestat">Date uploaded</div> 等。
+             * 只在 .file-download-stats 里翻；文件名（dt > div > p）与描述正文里的同串不受影响。 */
+            pages: ['mod'],
+            selector: '#mod_files .file-download-stats .titlestat',
+            dict: {
+                'Date uploaded': '上传日期',
+                'File size': '文件大小',
+            },
+        },
+        {
+            /* 文件卡片动作：<a class="btn-ajax-manifest">Preview file contents</a>、
+             * <a href="…&version_history=850248">Version history</a>、<a>File archive</a>。
+             * Version history 在渲染上常被拆成 "Version" + " history" 两个文本节点，
+             * "Version" 由 mod 词库翻，尾部节点用 rawPatterns（按原始文本、保留前导空白）补齐。 */
+            pages: ['mod'],
+            selector: '#mod_files a',
+            dict: {
+                'Preview file contents': '预览文件内容',
+                'Version history': '版本历史',
+                'File archive': '文件归档',
+            },
+            /* 拆节点时尾部是 " history"（带前导空格）：中文不留这个空格，直接接成「版本历史」 */
+            rawPatterns: [[/^\s+history$/, '历史']],
+        },
+        {
+            /* 下载方式弹层是一方自定义元素 <mod-download-modal>（服务端渲染时就存在，默认收起）。
+             * 两个按钮的文字只在该元素内部翻。 */
+            pages: ['mod'],
+            selector: 'mod-download-modal',
+            dict: {
+                'Mod manager download': '模组管理器下载',
+                'Manual download': '手动下载',
+            },
+        },
+        /* ---------------- 合集页头部与徽章（v1.0.12） ----------------
+         * <h1><span>Skyrim Special Edition collections</span></h1>：游戏名是插值，只换后缀。
+         * <h3 class="text-body-lg text-neutral-subdued">…</h3>：一行固定说明 + 内联链接。 */
+        {
+            pages: ['collection'],
+            selector: 'h1',
+            /* 「All collections」是列表页自己的固定标题，先用词条精确命中；
+             * 其余 "<游戏名> collections" 才走后缀规则，游戏名一个字节都不动。 */
+            dict: { 'All collections': '所有合集' },
+            patterns: [[/^(.+?) collections$/, '$1 合集']],
+        },
+        {
+            pages: ['collection'],
+            selector: 'h3[class*="text-body-lg"]',
+            /* 内联链接 href 含 /collections/，命中全局 ignore 的整族保护：只在这里放行 h3 自身。 */
+            allow: 'h3[class*="text-body-lg"]',
+            dict: {
+                'Install hundreds of mods with the click of a button.': '一键安装数百个模组。',
+                'Learn more about collections': '了解合集的运作方式',
+            },
+        },
+        {
+            /* 官方合集徽章：<p class="… bg-info-weak …"><svg/><span>Easy install</span></p>。
+             * bg-info-weak 是站点徽章底色（实机唯一出现处），只在合集页生效。 */
+            pages: ['collection'],
+            selector: 'p[class*="bg-info-weak"]',
+            dict: {
+                'Easy install': '一键安装',
+                'Highly reliable setup and install.': '安装与配置高度可靠。',
+            },
         },
     ],
 });

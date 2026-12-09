@@ -1,11 +1,11 @@
 # 模组站工具箱
 
-把 Thunderstore 与 Nexus Mods 的**界面元素**翻成简体中文的脚本猫 / 油猴兼容 userscript（userscript）。
+把 Thunderstore、Nexus Mods 与 mod.io（含文档站）的**界面元素**翻成简体中文的脚本猫 / 油猴兼容 userscript（userscript）。
 
 只翻界面，不碰内容：模组名称、作者、描述正文、评论、文件名一律保持英文原样 —— 这些是你要复制去搜索、对比、报错的东西，翻了只会碍事。
 
-- 词条（按站点各自去重，同一英文键跨页型只计一次）：**Thunderstore 578 键**（`dict` 合并去重 215 + 固定枚举表 `TS_ENUM_ZH` 398 + 固定 UI 小表 7，跨表去重后 578）+ **Nexus Mods 549 键**（`dict` 合并去重 501 + 上下文词表去重 118），按站点去重合计 **1127 键**（这只是两个站点各自去重后相加，**不是**跨站并集）；`scoped` 规则表内的同键按上下文重复生效，不另计入。**66 条**正则规则（Thunderstore 20 / Nexus 46）；Nexus 扩展覆盖游戏、合集、媒体、新闻、论坛、帮助、API 文档与账户固定 UI
-- Thunderstore 固定枚举独立成表：`const TS_ENUM_ZH = Object.freeze({…})`，**分区 55 + 分类 370 + 分组标题 4（Sections / Categories / Other filters / Filters）= 398 条**（当次 371 个社区逐个抓取后去重，见 `docs/evidence/thunderstore-communities-2026-11-16.md`），五条 scoped 规则共享这一张表（侧栏分区、侧栏分类、卡片徽标、详情页侧栏分类标签、移动端抽屉标题），按 `<summary>` 标题或结构锚点生效，不进全局字典
+- 词条（按站点各自去重，同一英文键跨页型只计一次）：**Thunderstore 615 键**（`dict` 合并去重 215 + 固定枚举表 `TS_ENUM_ZH` 398 + scoped 规则里的固定小表，跨表去重后 615）+ **Nexus Mods 569 键**（`dict` 合并去重 508 + 上下文词表去重 136）+ **mod.io 96 键**（`dict` 66 + docs/首页/卡片 scoped 词表 40），按站点去重合计 **1280 键**（各站去重后相加，**不是**跨站并集）；`scoped` 规则表内的同键按上下文重复生效，不另计入。**62 条全局正则**（Thunderstore 20 / Nexus 28 / mod.io 14）另有 scoped 规则内的完整锚定正则（mod.io 卡片统计 6 条）；Nexus 扩展覆盖游戏、合集、媒体、新闻、论坛、帮助、API 文档与账户固定 UI，mod.io 覆盖官网、游戏门户、游戏页、模组页、合集页与 docs.mod.io 侧栏
+- Thunderstore 固定枚举独立成表：`const TS_ENUM_ZH = Object.freeze({…})`，**分区 55 + 分类 370 + 分组标题 4（Sections / Categories / Other filters / Filters）= 398 条**（当次 371 个社区逐个抓取后去重，见 `docs/evidence/thunderstore-communities-2026-11-16.md`），六条 scoped 规则共享这一张表（侧栏分区、侧栏分类、卡片徽标、详情页侧栏分类标签、移动端抽屉标题、作者 Manage Package 弹窗里的分类多选），按 `<summary>` 标题或结构锚点生效，不进全局字典
 - **默认分区 All（v1.0.9 起，v1.0.10 补首帧遮挡）**：新进入 Thunderstore 社区首页 `/c/<社区>/` 或作者列表 `/c/<社区>/p/<作者>/` 且 URL 没有显式 `section` 时，用**一次** `location.replace` 只追加 `section=all`，让列表默认覆盖含 AI 的全部包。已有显式 `section`（含 `?section=` 空值、重复项）、包详情页、没有分区组的社区、其他站点一律不动；其它查询值与 hash（含 `includedCategories` / `excludedCategories` 多选分类）原样保留——**默认 All 不等于抹掉分类**。
   闪烁：`replace` 生效前旧文档会先画出「第一分区」的列表，因此 v1.0.10 在**解析期**就注入一条条件 CSS（`html[data-modszh-section-guard]`），只隐藏计数（`.package-search__results`）、列表/空态（`.package-search__packages` / `.no-result`）与被选中的非 All 分区标签（侧栏与 drawer 两份），不隐藏头部/筛选器外壳/布局，不做整页白屏；前进后退、切路由、`pagehide`、bfcache 与超时都会解除（等待 1.5s、发起导航后 2.5s 两个上限）。判定改在解析期（document 级 MutationObserver，不等 `DOMContentLoaded`、不等 80ms 静默），站点 `pushState` 造成的**真路径变化**还会在 `pushState` 返回前同步挂上遮挡，避免旧列表露一帧；查询串变化不触发。
  手选与跨文档记忆（v1.0.10，`src/community-prefs.js`，与视觉遮挡分离）：只在**社区主页**做真实交互（Sections 单选组的分区选项、分类/其它筛选控件上的点击、方向键等选择键）才算手选；按「标签页 + 社区」存进 `sessionStorage`（最多 8 个社区、6 小时 TTL），记的是**状态**而不是「URL 变了」——`all`（默认 All）/ `first`（手选回第一档，站点会删掉 `section`）/ 具体分区，加上 `includedCategories` / `excludedCategories` 列表。所以「选 All 但分类仍在」会记住 All + 分类，「从 All 手选第一档且没有分类」也会记住，两者都不算清空；只有「All 且一个分类都没有」或用户明确清空才回到默认。之后同一标签页里以**裸主页**进入（包括详情页 → 裸主页的整页新文档、详情 → 主页的 SPA 返回）会先于默认 All 判定恢复这次真实选择，恢复只重写 `section` 与两个分类参数，无关参数与 hash 原样保留。显式目标链接（URL 自带 section 或分类）只对本次生效，不写成长手选；脚本自己补的 `section=all` 不算手选；跨社区不串。为恢复而注入的「已手选」抑制只在**社区主页**生效，离开主页（作者页/详情页）立即解除，不会把同社区作者页永久锁在默认 All 之外；用户刚在筛选区选完的那一次不多做导航（当前 URL 就是最终状态）。「活动手选」还按**具体页面**归属：站点的手选记忆按社区分键（主页与同社区作者页共用一条），脚本在 `pushState` / `replaceState` 返回前与 `popstate` 同步时先把上一页留下的那条收回，再做遮挡判定与默认 All 判定——因此主页手选不会把作者页锁在第一档，作者 A 的手选也不会带进作者 B，回到裸主页仍按存储恢复；收回只针对「我们记下的那条值」，显式带 `section` 的链接与用户点击都不受影响。
@@ -18,9 +18,16 @@
   · 详情页侧栏官方分类标签：`.package-categories-and-tags__body` 里带 `?includedCategories=` 的 `.tag`，复用 `TS_ENUM_ZH`（AI Generated → AI 生成、Libraries → 库）；README 与卡片标题里的同串保持原样。
   · 顶栏用户/团队菜单（点击才挂载）：`My profile` → 我的个人主页、`All Teams` → 所有团队、`Admin` → 管理后台、`Filter teams...` → 筛选团队…。`All Teams` 与团队名同类名，锚点用 `a:not([href*="/p/"])`（团队项链接是 `/c/<社区>/p/<团队>/`），所以用户名 `HawChow`、真实团队名、以及真的叫 `All Teams` 的团队都不翻；移动端 popover 同理。
   · 全站页脚：`© <年份> <版权主体> and contributors.` 只换模板词尾（年份与主体是插值，Thunderstore / Overwolf Ltd 都原样保留），`This page is` + 内联链接 `open-source ❤` 按节点修整，`href` / `aria-label` 宿主 / 图标节点身份不变；React 水合把年份拆成多节点（甚至带末尾空格）也照样只换词尾，普通文本里的同串不动。
-- 覆盖：`thunderstore.io`；Nexus Mods 根域及 `www`、`next`、`forums`、`help`、`api-docs`、`users` 一方子域路由
+- **作者 Manage Package / Nexus 文件页 / mod.io 新站点（v1.0.12，取证见 `docs/evidence/thunderstore-manage-2026-12.md`、`nexus-files-collections-2026-12.md`、`modio-2026-12.md`）**：
+  · Thunderstore「Manage Package」弹窗（作者自己管理软件包，v2 生产前端 + legacy 上游公共 TS UI 两套外壳）：软件包状态、编辑分类、上架/下架、标记为已弃用/取消弃用、保存更改、info/danger 警告句、Toast 反馈。弹层由 Radix portal 挂到 body，规则按 `.modal__content, .modal-content` + **标题锚点**定位（同一套 modal 还承载审核/举报弹窗），标题本身翻成「管理模组」后靠 `INCLUDE_TARGETS` 的中英双态继续命中；分类多选里是社区分类枚举，复用 `TS_ENUM_ZH`；`.toast` 上的六个状态句与详情内容区 `.alert` 的已弃用提示同样覆盖。
+  · Nexus 文件页 `?tab=files`：`Main files` / `Optional files` 等**七个分段标题**（`#mod_files .file-category-header h2`）、`Preview file contents` / `Version history`（含拆节点形态）/ `File archive`（`#mod_files a`）、`Date uploaded` / `File size`（`.file-download-stats .titlestat`）、`Mod manager download` / `Manual download`（`mod-download-modal`）；作者文件名（`dt.file-expander-header p`）与描述正文里的同串一律不翻。
+  · Nexus 合集页：`<游戏名> collections` 只换后缀、`All collections` 走词条、`Install hundreds of mods with the click of a button.` + `Learn more about collections`（内联链接 href 不动，`allow` 只放行这一行）、官方 `Easy install` 徽章；`AI-Generated / AI Assisted / AI Media` 取自站点公开 i18n 词表。
+  · `@match` 可达性：`forums` / `help` / `wiki` / `api-docs` / `next` 五个一方子域此前 `detect()` 有分支但元数据没覆盖，本轮补齐为 8 个 Nexus 主机 + `mod.io` + `docs.mod.io`，并加「站点 hosts 声明 ↔ `@match` 双向一致」冒烟用例锁死清单。`next` 与 mod.io 的接口/静态资源/下载流按 `skipPages: ['asset']` + `document.contentType` 双重判定，在 `cleanupBoot` 之前就整体不启动（不做汉化，也不跑广告净化/检测兼容）。
+  · mod.io 新增独立适配（`src/locals/modio.js`）：官网、游戏门户 `/g`、游戏页、模组页、合集页（alias 到 game）与 docs.mod.io（Docusaurus 侧栏/工具条）。站点类名是 Tailwind 工具类，没有组件级语义类名，因此以「页型 + 精确整串」为主，UGC 靠真实结构保护：正文 `[class*="mod-content"]` / `[class*="mod-view-text"]`、**模组卡片锚点 `a[href*="/m/"]` 整张默认保护**、用户链接 `a[href*="/u/"]`、标题 `h1,h2,h3`、代码与输入框；文档正文（`.theme-doc-markdown`）不在任何规则里。实机复验（v1.0.12 修正，原文见 `docs/evidence/modio-2026-12.md` §7/§8）：卡片的动作按钮是真实控件 `<button><span class="tw-transform">Subscribe</span></button>` 与 `<button><span class="sr-only">Add to collection</span></button>`，统计标签在 `<span class="sr-only">Total downloads 9.5M</span>`（可见值旁边的纯数值节点原样保留），标题是 `A[href*="/m/"] > span.tw-font-bold…`。因此卡片锚点继续整棵保护，只用两条 scoped 规则的 `allow` 放行**真实 `button`** 与**统计 `span.sr-only`**：标题即使正好叫 `Subscribe` / `Collections` / `Total downloads 9.5M` 也保持原文，同卡片里的按钮与统计仍然翻；顶栏 `Recent` / `Add` / `Log in`、Cookie 条 `Manage your settings` / `Essential Only` / `Allow All` 与 docs 侧栏 `Collections` / `Dependencies` / `Metrics` 一并补齐。
+  · 广告净化与检测兼容的作用域现在要分开说：广告净化 v1.0.12 新增 mod.io 官网页尾独立 CTA 推广块一条 **guarded** 规则（结构 + 文案 + 落点三重判定，见 `docs/evidence/modio-2026-12.md` §8，关闭即还原）；检测兼容仍只有 nexus + thunderstore 有已取证 writer，mod.io 与 Nexus 新补子域如实显示 `unsupported`，不由新增规则推导「检测兼容也支持」。
+- 覆盖：`thunderstore.io`；Nexus Mods 根域及 `www`、`users`、`forums`、`help`、`wiki`、`api-docs`、`next` 一方子域路由；`mod.io` 与 `docs.mod.io`
 - 产物：单文件 `dist/mods-zh.user.js`，无外部依赖、无网络请求；GM 接口只用 `GM_getValue/GM_setValue/GM_registerMenuCommand/GM_unregisterMenuCommand/GM_openInTab/unsafeWindow`（`unsafeWindow` 仅用于检测兼容读写页面标记）
-- 当前版本：`v1.0.11`
+- 当前版本：`v1.0.12`
 
 ## 安装
 
@@ -72,12 +79,12 @@
 装好后在油猴面板里对本脚本点右键，有三个**互相独立**的开关，各自持久化、互不替代：
 
 - **界面中文化：已开启 / 已关闭** —— 一键切回英文原文（原文逐字存于 WeakMap，关闭即还原），状态会记住
-- **广告净化：已开启 / 已关闭**（v1.0.8 新增）—— 只隐藏已取证的广告与营销条（Nexus 旧文件页 `.ads-holder` / `#billboard_*` / `#mpu_bottom` / `#nonPremiumBanner` / `#freeTrialBanner` / `#adBlockingBanner` 与新前端促销文本容器，Thunderstore 的 `.ad-container[data-cid^="nimbus-v2-"]` 与悬浮视频广告位，v1.0.9 新增站方推广条 `.community-promo`；Nexus v1.0.9 新增新前端会员促销外壳：`div.bg-premium-weak` 只是候选，必须内含指向官方会员/注册落点的 `a.nxm-button` 才隐藏，判定不通过的同底色容器一律不动）。实现方式是注入一张自有样式表 + 给命中的节点打标记属性，**不删除任何 React 节点**，关闭时样式表移除、属性逐条还原。默认开启
+- **广告净化：已开启 / 已关闭**（v1.0.8 新增）—— 只隐藏已取证的广告与营销条（Nexus 旧文件页 `.ads-holder` / `#billboard_*` / `#mpu_bottom` / `#nonPremiumBanner` / `#freeTrialBanner` / `#adBlockingBanner` 与新前端促销文本容器，Thunderstore 的 `.ad-container[data-cid^="nimbus-v2-"]` 与悬浮视频广告位，v1.0.9 新增站方推广条 `.community-promo`；Nexus v1.0.9 新增新前端会员促销外壳：`div.bg-premium-weak` 只是候选，必须内含指向官方会员/注册落点的 `a.nxm-button` 才隐藏，判定不通过的同底色容器一律不动；mod.io v1.0.12 新增官网页尾独立 CTA 推广块：`div.mod-homepage-width.tw-text-center` 只是候选，必须同时满足「MAIN 直接子 + `p.mod-h2` + `p.mod-text-p-h6` + 按钮」的结构、「Want to know more about what we can do for your game or a demo?」的文案与「块内 `Chat to our team` → 站内 `/contact`」的落点，首屏 hero、导航/页脚 Contact、Cookie 选择与游戏卡都不动）。实现方式是注入一张自有样式表 + 给命中的节点打标记属性，**不删除任何 React 节点**，关闭时样式表移除、属性逐条还原。默认开启
 - **检测兼容：已开启 / 已关闭**（v1.0.8，旧 Nexus 上默认开启）—— 沿站点自己的广告拦截检测函数（动态命名，按源码形态识别：`window.blockingAds` 赋值 + `Cookies.get('ab')` + `Cookies.set('ab')`）做可逆包装：检测参数固定为 **false** 后调用原函数，保留它自己的 expiry 与 `NexusConsent` 门禁，因此写入的是 `ab=0|<exp>` 而不是 `1|<exp>`。关闭后函数与 `areAdsBlocked` 恢复原实现，已写过的 cookie 状态与已渲染档位需要刷新（状态会提示 `needsReload`）。**不碰**随机 probe（`/api/scripts/adsservice.js` 的 `window.<token> = true` 只代表脚本已执行，不改写）、`adShieldActive`（AdShield 灰度总开关）与新前端 React context 的 `adsBlockedByUser`；**不 mock/替换 Cookies、fetch、XHR、定时器，不伪造 Premium，不改 `download-url` 或 DOM 上的 `download-speed`**。拿不到页面主 realm（`unsafeWindow`）或本页没有该检测脚本时，菜单如实显示「不可用 / 等待检测脚本」，不会假装成功
 - **重新扫描当前页面** —— 站点改版后手动补扫
-- **版本 v1.0.11（站点名）** —— 显示当前站点、页型、词条数、替换计数与两个新开关的状态
+- **版本 v1.0.12（站点名）** —— 显示当前站点、页型、词条数、替换计数与两个新开关的状态
 
-测试：`npm run verify` 共 174 项（最小 DOM 20 + jsdom 72 + 固定枚举 10 + 多游戏 8 + 默认分区 All 29 + 手选偏好 15 + 广告净化/检测兼容 20）。历史：v1.0.8 115 项、v1.0.9 137 项、v1.0.10 168 项、v1.0.11 174 项。
+ 测试：`npm run verify` 共 196 项（最小 DOM 24 + jsdom 77 + mod.io 13 + 固定枚举 10 + 多游戏 8 + 默认分区 All 29 + 手选偏好 15 + 广告净化/检测兼容 20），另有 8 份取证快照覆盖率全部 100%（新增 `docs/evidence/modio.txt` 85 行）。历史：v1.0.8 115 项、v1.0.9 137 项、v1.0.10 168 项、v1.0.11 174 项、v1.0.12 196 项。
 
 关于「下载档位」的边界：一组同账号、同文件（74231）、同入口的 200 对照显示，`ab` 不存在时服务端渲染 `download-speed="reduced"`，`ab=0|<exp>` 时为 `standard`；随后 3 次对照均返回 HTTP 403（风控/限流），因此这只是**一组观测**，不等于稳定可复现。另有一点必须说清：两种状态下 `download-url` 都是站点自己输出的 `#ERROR-download-location-not-found` 占位符，本次观察到的可用 CDN 下载由既有第三方扩展发起，**真实大流量速度对照仍未完成**（唯一一次 Range 样本 1024 B / 612 ms / HTTP 206，不能代表任何档位）。本脚本不改 `download-url`、不改 DOM 档位伪装成功，也不承诺任何实际网速。
 
@@ -89,7 +96,8 @@ mods-zh/
 │   ├── locals/
 │   │   ├── _registry.js       站点注册表（SITES 数组）
 │   │   ├── thunderstore.js    Thunderstore 词条 + 正则
-│   │   └── nexus.js           Nexus Mods 词条 + 正则
+│   │   ├── nexus.js           Nexus Mods 词条 + 正则
+│   │   └── modio.js           mod.io 词条 + 正则 + 卡片控件/统计的 scoped 规则
 │   ├── engine.js              文本驱动引擎：选站点 → 选页型 → 合并词条 → 遍历替换 → 监听变化
 │   ├── community-prefs.js     社区主页手选偏好的跨文档记忆（sessionStorage，按社区）
 │   ├── community-section.js   社区/作者列表默认分区 All（一次性 replace，见 ADR 0005）
@@ -99,11 +107,12 @@ mods-zh/
 ├── dist/mods-zh.user.js       发布产物（随仓库提交，updateURL 指向它）
 ├── test/
 │   ├── smoke.test.mjs         最小 DOM：词条完整性、查表、开关还原
-│   └── browser.test.mjs       jsdom：真实 DOM + 真实 MutationObserver + 属性翻译
-│       thunderstore-enums.test.mjs  全社区固定枚举：静态装配 + 真实 SSR 侧栏 + SPA/开关/幂等
-│       community-section.test.mjs  默认分区 All：冷启动/SPA/旧 DOM 竞态/手选保护/首帧遮挡/不写 history
-│       community-prefs.test.mjs    手选偏好跨新 Document 恢复 / All+分类与第一档记忆 / 清除与显式链接 / 跨社区不串
-│       cleanup.test.mjs      广告净化与检测兼容：规则覆盖、SPA 动态插入、关闭还原
+│   ├── browser.test.mjs       jsdom：真实 DOM + 真实 MutationObserver + 属性翻译
+│   ├── modio.test.mjs         jsdom：mod.io 实机 DOM（卡片控件/统计/标题保护）+ 页尾 CTA 广告净化
+│   ├── thunderstore-enums.test.mjs  全社区固定枚举：静态装配 + 真实 SSR 侧栏 + SPA/开关/幂等
+│   ├── community-section.test.mjs  默认分区 All：冷启动/SPA/旧 DOM 竞态/手选保护/首帧遮挡/不写 history
+│   ├── community-prefs.test.mjs    手选偏好跨新 Document 恢复 / All+分类与第一档记忆 / 清除与显式链接 / 跨社区不串
+│   └── cleanup.test.mjs      广告净化与检测兼容：规则覆盖、SPA 动态插入、关闭还原
 ├── tools/
 │   ├── coverage.mjs           词条覆盖率体检（快照 vs 字典，--page / --scoped 分组口径）
 │   └── collect-ui-text.js     在真实页面控制台导出 UI 文本快照
@@ -130,7 +139,7 @@ mods-zh/
 ```bash
 npm install
 npm run build      # src/ → dist/mods-zh.user.js
-npm test           # 174 项：20 最小 DOM + 72 jsdom + 10 固定枚举 + 8 多游戏 + 29 默认分区 + 15 手选偏好 + 20 广告净化/检测兼容
+npm test           # 196 项：24 最小 DOM + 77 jsdom + 13 mod.io + 10 固定枚举 + 8 多游戏 + 29 默认分区 + 15 手选偏好 + 20 广告净化/检测兼容
 npm run coverage   # 对照 docs/evidence/ 快照算词条覆盖率（静态匹配，不验证 selector/ignore/DOM）
 npm run verify     # 以上全套
 ```

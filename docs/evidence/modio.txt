@@ -1,0 +1,89 @@
+# mod.io / docs.mod.io 界面文本快照（2026-12 抓取，仅供覆盖率体检）
+# 来源：游戏门户 /g、游戏页 /g/drg、模组页 /g/drg/m/cosmetic-restriction-remover、
+#       官网 /、文档站 docs.mod.io（Docusaurus）。
+# 只收固定 UI 文本；模组名、作者名、描述正文、文件名、评论都不在这里。
+Games
+356 Games shown
+Total mods
+Total dowloads
+Today's downloads
+Platforms:
+Date live:
+All
+Last day
+Previous
+Next
+Page 1
+Page 2
+Featured
+Mods
+Collections
+Guides
+About & support
+Trending
+Total downloads
+Filesize
+Subscribe
+Subscribed
+Add to collection
+Description
+Discussion
+Dependencies
+Share
+Report
+Subscribers
+Last updated
+Date live
+Copy mod ID
+TAGS
+Overwhelmingly Positive
+Product
+Studios
+Company
+Enable, Create, Play.
+Get started
+Chat to our team
+The trusted platform for top publishers and studios
+Official mod & UGC support in 4 simple steps
+Ideate
+Enable
+Create
+Play
+Open game portal
+Features
+Status
+Support
+Documentation
+Repositories
+Brand
+Terms of Use
+Privacy Policy
+Cookies
+DMCA
+About
+Blog
+Careers
+Contact
+Skip to main content
+Overview
+Welcome
+Getting Started
+Launch Checklist
+Terms & User Consent
+Game Integration
+Platforms
+Cloud Cooking
+Content Discovery
+Embed Hub
+In-Game UI
+Moderation
+Monetization
+Multiplayer
+Authentication
+Contact Us
+Third Party Trademark Notices
+On this page
+Edit this page
+Scroll back to top
+Search (Control+k)
+Search

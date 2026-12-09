@@ -226,11 +226,15 @@ function translateScopedRaw(node, el) {
  * 找不到就不启用该规则——分区（Sections）与分类（Categories）共用同一层 <details>。
  * host 取自 closest(rule.selector)：普通场景返回第二个参数元素本身，
  * 因此这里按 Element 处理（querySelectorAll 必须有）。 */
-const INCLUDED_ANCHOR = 'summary, [aria-label], h1, h2, h3, h4, legend, .collapsible__header';
+const INCLUDED_ANCHOR = 'summary, [aria-label], h1, h2, h3, h4, legend, .collapsible__header, .modal__title, .modal-title';
+/* 锚点的中英双态：include 写英文，但锚点标题本身会被**本条规则**翻译
+ * （Manage Package → 管理模组，Sections → 分区）。scopedIncludeHit 已优先比对原文，
+ * 这里再把译文登记一遍，保证标题先被写、原文丢失（或站点复写译文）时锚点依然成立。 */
 const INCLUDE_TARGETS = [
     ['Sections', '分区'],
     ['Categories', '分类'],
     ['Other filters', '其他筛选'],
+    ['Manage Package', '管理模组'],
 ];
 /* 结构性锚点：容器自身就是稳定的 DOM 语义，没有可见标题可对照。
  *   CardPackageTags —— 卡片分类徽标容器（链接里带 includedCategories=<uuid>） */
@@ -332,6 +336,24 @@ function siteHardUgcHit(el) {
     const sel = siteHardUgcSelector();
     if (!sel || !el || typeof el.closest !== 'function') return false;
     try { return !!el.closest(sel); } catch (e) { return false; }
+}
+
+/* 站点声明 site.skipPages：该页型不是 HTML 文档（JSON 接口、下载流、静态资源），
+ * 一律不启动引擎。用途是「@match 放宽到整个一方域名」之后仍不碰接口/下载/资源：
+ * 只看 pathname 判定，不读 DOM、不改任何状态。 */
+
+/* 内容类型兜底：@match 一旦覆盖到整个一方域名，非 HTML 文档（JSON 接口、图片、下载流）
+ * 即使 URL 长得像页面也不能启动。document.contentType 在 document-start 就可用；
+ * 取不到时（老引擎/特殊环境）返回 true，退回纯 pathname 判定。 */
+function documentIsHtml() {
+    let type = '';
+    try { type = String(document.contentType || '').toLowerCase(); } catch (e) { type = ''; }
+    if (!type) return true;
+    return type.indexOf('html') !== -1 || type.indexOf('xml') !== -1;
+}
+function siteSkipPage(site, page) {
+    if (!site || !site.skipPages) return false;
+    return site.skipPages.indexOf(page) !== -1;
 }
 
 /* 所有带 allow 的上下文规则的放行选择器并集：文本节点是否落在「被显式放行的固定 UI」里。
@@ -933,18 +955,28 @@ function onLocationChange() {
     const page = currentPage(State.site);
     if (page === State.page) return;
     State.page = page;
+    /* SPA 切到非 HTML 页型（接口/下载/资源）：撤掉观察与译文，一个字节都不留 */
+    if (siteSkipPage(State.site, page)) {
+        stopObserver();
+        restoreAll();
+        return;
+    }
     buildDict(State.site, page);
     // 只重建「按页型装配」的东西（词条/正则/上下文规则/ignore，buildDict 内完成）与页头名称保护；
     // 原文容器必须保留：SPA 切页不销毁导航、筛选控件等节点，重建会让这些节点的原文丢失，
     // 关闭开关时无法逐字还原（originals / attrOriginals / lastWritten 均为 WeakMap，随节点回收）。
     State.protectedNodes = new WeakSet();
-    if (State.enabled) scanRoot(document.body);
+    /* 从 skip 页型切回正常页型时观察器已被 stopObserver 撤掉：这里必须补挂，
+     * 否则 SPA 回到 HTML 路由后再插入的节点永远不会被翻译（startObserver 幂等）。 */
+    if (State.enabled) { startObserver(); scanRoot(document.body); }
 }
 
 function boot() {
     State.site = detectSite();
     if (!State.site) return false;
     State.page = currentPage(State.site);
+    /* 非 HTML 页型（JSON 接口 / 下载流 / 静态资源）：@match 放宽后仍不启动引擎 */
+    if (siteSkipPage(State.site, State.page)) return false;
     buildDict(State.site, State.page);
 
     /* Start during parsing: document-level observer + in-place translation of new nodes

@@ -439,6 +439,9 @@ SITES.push({
     id: 'thunderstore',
     name: 'Thunderstore',
     match: /(^|\.)thunderstore\.io$/,
+    /* 元数据可达性：这些主机必须同时出现在 userscript 的 @match 里
+     * （test/smoke.test.mjs 的「元数据 reachability」用例双向核对，少一条就失败）。 */
+    hosts: ['thunderstore.io'],
 
     /* 忽略区域：mod 名称 / 作者名 / 描述正文 / 代码块 / 用户输入
      * Thunderstore 前端为 React，类名是编译哈希，因此按语义类名片段与标签名过滤，
@@ -933,6 +936,135 @@ SITES.push({
                 [/^an?\s+minute ago$/i, '1 分钟前'],
                 [/^an?\s+hour ago$/i, '1 小时前'],
             ],
+        },
+
+        /* ---------------- 作者 Manage Package 弹窗（v1.0.12） ----------------
+         * 生产 bundle /assets/packageListing-CPND-PWj.js（2026-12 抓取）：
+         *   <button><svg/>Manage Package</button>                       ← 触发器（在 .package-listing__management 里）
+         *   Radix Dialog → <div class="modal modal__content …" role="dialog">
+         *     <h2 class="modal__title">Manage Package</h2>
+         *     <div class="modal__body">
+         *       <div class="alert alert--variant--info"><span class="alert__content">Changes might …</span></div>
+         *       <section class="manage-package__block">
+         *         <p class="manage-package__label">Package status</p><span class="tag …">Deprecated|Not deprecated</span>
+         *       </section>
+         *       <section class="manage-package__block">
+         *         <p class="manage-package__label">Edit categories</p>
+         *         <div … placeholder="Select categories|Loading categories…">
+         *       </section>
+         *       <section class="manage-package__block">
+         *         <p class="manage-package__label">Listed</p>
+         *         <p class="manage-package__description">Control if the package is listed …</p>
+         *         <div class="alert … danger">When you unlist the package …</div>
+         *         <button>Unlist|Confirm unlist|Unlisting…</button>
+         *       </section>
+         *     </div>
+         *     <div class="modal__footer">
+         *       <button class="manage-package__deprecate-button">Deprecate|Confirm deprecate|Deprecating…|Undeprecate|…</button>
+         *       <button>Save changes|Saving…</button> 或 <button>Close</button>
+         *     </div>
+         *   </div>
+         * 弹层由 Radix Portal 挂到 body，不在页面原位置，所以按 .modal__content / .modal-content
+         * （v2 与 legacy 两种外壳）+ 标题锚点定位；同一套 modal 组件还承载审核/举报弹窗，
+         * 标题锚点只让「Manage Package」这一个生效。
+         * legacy 版（上游公共 TS UI builder/src/components/PackageManagement/Modal.tsx）
+         * 结构是 .modal > .modal-dialog > .modal-content > .modal-header > .modal-title，
+         * body 里是 <h6>Package Status</h6> / <h6>Edit categories</h6> / .alert 状态行，
+         * footer 是 deprecate / undeprecate / unlist 三个 submit 与 Save changes。
+         * 分类多选里的选项是社区分类枚举，由紧随其后的 TS_ENUM_ZH 规则处理，本规则不碰。 */
+        {
+            pages: ['package'],
+            selector: '.modal__content, .modal-content',
+            include: 'Manage Package',
+            dict: {
+                'Manage Package': '管理模组',
+                'Package status': '软件包状态',
+                'Package Status': '软件包状态',
+                'Deprecated': '已弃用',
+                'Not deprecated': '未弃用',
+                'Active': '正常',
+                'Edit categories': '编辑分类',
+                'Select categories': '选择分类',
+                'Loading categories…': '正在加载分类…',
+                'Listed': '已上架',
+                'Control if the package is listed on Thunderstore (in any community).':
+                    '控制软件包是否在 Thunderstore（任意社区）上架。',
+                'When you unlist the package, this page too will become unavailable.':
+                    '下架后，本页面也将无法访问。',
+                'Unlist': '下架',
+                'Confirm unlist': '确认下架',
+                'Unlisting…': '正在下架…',
+                /* 弃用口径（协调者批准）：弃用 = 标记为已弃用，与「下架」明确分开；
+                 * 站点原文 Deprecate/Undeprecate 都不含“上架”语义。 */
+                'Deprecate': '标记为已弃用',
+                'Confirm deprecate': '确认标记为已弃用',
+                'Deprecating…': '正在标记为已弃用…',
+                'Undeprecate': '取消弃用标记',
+                'Confirm undeprecate': '确认取消弃用标记',
+                'Undeprecating…': '正在取消弃用标记…',
+                'Save changes': '保存更改',
+                'Saving…': '正在保存…',
+                'Saving...': '正在保存…',
+                'Update': '更新',
+                'Updating…': '正在更新…',
+                'Updating...': '正在更新…',
+                'Changes saved successfully!': '更改已保存成功！',
+                'Changes might take several minutes to show publicly! Info shown below is always up to date.':
+                    '变更可能需要几分钟才会公开显示！下方信息始终为最新。',
+            },
+        },
+        /* 同一弹窗里的分类枚举（多选项 + 已选项 chip + 选项面板）。
+         * 两个版本都是把社区分类名直接当 label 渲染（v2 多选、legacy react-select），
+         * 这些 label 就是 TS_ENUM_ZH 里的分类枚举，所以复用同一张冻结表，
+         * 不另写译文；出了弹窗（README、描述、卡片标题）一个字节都不动。
+         * 容器同样用标题锚点定位，标题已被翻成「管理模组」时靠 INCLUDE_TARGETS 的中英双态继续命中。 */
+        {
+            pages: ['package'],
+            selector: '.modal__content, .modal-content',
+            include: 'Manage Package',
+            dict: TS_ENUM_ZH,
+        },
+        /* 触发器与管理员入口（同一容器）：按钮文字 + 两个 only-icon 链接的 aria-label / tooltip 文案 */
+        {
+            pages: ['package'],
+            selector: '.package-listing__management',
+            dict: {
+                'Manage Package': '管理模组',
+                'Review': '审核',
+                'Package Admin': '软件包管理后台',
+                'Package Listing Admin': '软件包列表管理后台',
+            },
+        },
+        {
+            /* legacy 版触发器没有 .package-listing__management 外壳，自带 aria-label="Manage Package"：
+             * 用它自身做锚点翻 aria-label（只有这一个元素命中，别处同名 aria-label 也是同一个按钮）。 */
+            pages: ['package'],
+            selector: '[aria-label="Manage Package"]',
+            dict: { 'Manage Package': '管理模组' },
+        },
+        /* 已弃用提示条：<div class="alert alert--variant--warning"><span class="alert__content">…</span></div>
+         * 只在详情内容区里查，README/描述正文里的同句不受影响。 */
+        {
+            pages: ['package'],
+            selector: '.package-listing__package-content-section .alert',
+            dict: {
+                'This package has been deprecated and may no longer be maintained. We recommend looking for an alternative.':
+                    '此软件包已被标记为弃用，可能不再维护。建议寻找替代方案。',
+            },
+        },
+        /* 操作结果反馈（Toast）：<div class="toast"><span class="toast__content">Package deprecated</span>…
+         * 文案来自上面的 Manage Package 流程与审核流程，四串都是完整状态句。 */
+        {
+            pages: 'all',
+            selector: '.toast',
+            dict: {
+                'Categories saved': '分类已保存',
+                'Package deprecated': '软件包已标记为弃用',
+                'Package undeprecated': '已取消弃用标记',
+                'Package unlisted': '软件包已下架',
+                'Package approved': '软件包已通过审核',
+                'Package rejected': '软件包已被拒绝',
+            },
         },
         /* ---------------- 详情侧栏 Dependants 计数（v1.0.11） ----------------
          * <a class="link" href="…/dependants/">14<!-- --> other mods</a>

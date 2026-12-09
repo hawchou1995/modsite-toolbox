@@ -534,3 +534,33 @@ SPA 动态插入推广条补标、关闭后标记与样式一起撤除；Nexus �
   一节，加 cache-buster 后 GET 旧地址要求 HTTP 200 + `@version` 一致 + SHA256 比对（**不用 301 当门禁**）；
   断链则先回滚改名、暂停发布，不保证未经验证的升级路径。
 - 本轮不提交、不推送、不改远端、不改 Greasyfork，也不替换本机脚本管理器里的实例。
+
+## v1.0.12 · mod.io 两项验收失败后的修正（2026-12）
+
+协调者独立 Chromium 复验 `/g/snowrunner` 与 `mod.io/` 后判定两项不达标，本轮只修这两项：
+
+1. **卡片（`/m/` 锚点）**：实机动作按钮是 `BUTTON > span`，统计标签在 `span.sr-only` 里，
+   标题是 `A[href*="/m/"] > … > span.tw-font-bold…`（见 `docs/evidence/modio-2026-12.md` §7.1）。
+   改为「卡片锚点整棵 `ignore`（保护为默认）+ 两条 scoped 规则用 `allow` 只放行真实
+   `a[href*="/m/"] button` 与 `a[href*="/m/"] span.sr-only`」。标题等于 `Subscribe` /
+   `Collections` / `Total downloads 9.5M` 时保持原文；同一卡片的真实按钮与统计标签仍然翻；
+   中文化开关关/开逐字可逆。旧夹具（按钮写成裸 `<span>`）已按实页 DOM 重写。
+2. **广告净化（mod.io）**：不再报 `unsupported`。新增唯一一条 `guarded` 规则
+   （`div.mod-homepage-width.tw-text-center` + `modioHomeCtaBlock()`），按「MAIN 直接子 +
+   `p.mod-h2` + `p.mod-text-p-h6` + 真实 `button`」的结构、「demo 问句」的文案与
+   「块内 `Chat to our team` → 站内 `/contact`」的落点三项同时成立才隐藏整块；
+   `CLEANUP_RULES.modio.ads` 为空（无宽泛全站选择器）；关闭开关移除标记属性与样式表，块内节点不删。
+   首屏 hero（含同一 `/contact` 落点）、导航/页脚 Contact、Cookie 选择、游戏卡与两个近邻反例都不动。
+   检测兼容仍是 `unsupported`（`cleanupSiteAllowed()` 白名单保持 nexus + thunderstore）。
+
+| 校验 | 结果 |
+| --- | --- |
+| `npm run verify` | rc=0，**196 项**（mod.io 13 / 其余 183）；8 份取证快照覆盖率 100%（未命中 0） |
+| `node --check dist/mods-zh.user.js` | rc=0 |
+| `git diff --check` | rc=0 |
+| 独立 Chromium（实机 DOM 取样页 + 同一份 dist） | 卡片按钮 `订阅` / `加入合集`、统计标签 `总下载量 9.5M` / `文件大小 8.44 MB` / `今日下载量 2K`；标题/作者/可见值原样；开关关/开逐字可逆；`mod.io/` 页尾 CTA `display: none` 且标记数 1，其余区域无标记；广告净化关/开可逆 |
+| 产物 | `dist/mods-zh.user.js` 298,283 B，SHA256 `92a9f966db941e2981ca57bf87309acdcf1b7794489159888c31e5478d78f558` |
+
+局限：页尾 CTA 的文案判定仍依赖英文 demo 问句（该句未进词库，若进词库需同步中文形态，
+「关闭再打开」用例会先失败）；卡片统计若被站点拆成独立节点需重新取证。
+本轮不提交、不推送、不改远端、不发布 Greasyfork，也不安装/替换本机脚本管理器实例。

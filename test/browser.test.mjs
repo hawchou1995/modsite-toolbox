@@ -2570,6 +2570,229 @@ await test('页脚版权行：SSR 整节点与水合拆分插值都只换模板�
     dom.window.close();
 });
 
+console.log('');
+console.log('[jsdom · Thunderstore 作者 Manage Package 弹窗 / Nexus FILES 与合集页]');
+
+/* 真实结构（2026-12）：v2 弹窗来自生产 bundle packageListing-CPND-PWj.js，
+ * legacy 弹窗外壳来自上游公共 TS UI builder/src/components/PackageManagement/*。
+ * 触发器在 .package-listing__management，弹层由 portal 挂到 body。 */
+const TS_MANAGE_MODAL_HTML = `<!DOCTYPE html><html><body>
+  <div class="package-listing__management" id="mgmt">
+    <button class="button" id="mp-trigger"><svg></svg>Manage Package</button>
+    <button class="button" id="rev-trigger"><svg></svg>Review</button>
+    <a class="button" id="admin" aria-label="Package Admin" href="/djangoadmin/repository/package/?q="><svg></svg></a>
+  </div>
+  <div class="modal modal__content modal--variant--default modal--size--medium" role="dialog" id="mp-modal">
+    <h2 class="modal__title" id="mp-title">Manage Package</h2>
+    <div class="modal__body">
+      <div class="alert alert--variant--info"><span class="alert__content">Changes might take several minutes to show publicly! Info shown below is always up to date.</span></div>
+      <section class="manage-package__block">
+        <p class="manage-package__label">Package status</p>
+        <span class="tag tag--variant--green tag--size--small">Not deprecated</span>
+      </section>
+      <section class="manage-package__block">
+        <p class="manage-package__label">Edit categories</p>
+        <div class="multiselect"><input id="cat-input" placeholder="Select categories">
+          <div class="multiselect__values"><span class="tag" id="chip-qol">Quality of Life</span><span class="tag" id="chip-lib">Libraries</span></div>
+          <ul class="multiselect__menu" id="cat-menu" role="listbox">
+            <li role="option" id="opt-qol">Quality of Life</li>
+            <li role="option" id="opt-exp">Experimental</li>
+          </ul>
+        </div>
+      </section>
+      <section class="manage-package__block">
+        <p class="manage-package__label">Listed</p>
+        <p class="manage-package__description">Control if the package is listed on Thunderstore (in any community).</p>
+        <div class="alert alert--variant--danger"><span class="alert__content">When you unlist the package, this page too will become unavailable.</span></div>
+        <button class="button" id="unlist">Unlist</button>
+      </section>
+    </div>
+    <div class="modal__footer">
+      <button class="button" id="deprecate">Deprecate</button>
+      <button class="button" id="save">Save changes</button>
+    </div>
+  </div>
+  <div class="package-listing__package-content-section">
+    <div class="alert alert--variant--warning" id="dep-warning"><span class="alert__content">This package has been deprecated and may no longer be maintained. We recommend looking for an alternative.</span></div>
+  </div>
+  <div class="toast" id="toast"><span class="toast__icon"></span><span class="toast__content" id="toast-text">Package deprecated</span></div>
+  <p class="package-description" id="ugc-desc">A mod that literally says Quality of Life, Experimental and Unlist in its description.</p>
+</body></html>`;
+
+/* legacy 弹窗：.modal > .modal-dialog > .modal-content > .modal-header > .modal-title */
+const TS_MANAGE_LEGACY_HTML = `<!DOCTYPE html><html><body>
+  <button class="btn btn-primary" aria-label="Manage Package" id="legacy-trigger"><span class="fa fa-cog"></span>&nbsp;&nbsp;Manage Package</button>
+  <div class="modal" role="dialog" id="legacy-modal">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+      <div class="modal-content">
+        <div class="modal-header"><div class="modal-title" id="legacy-title">Manage Package</div>
+          <button type="button" class="close" aria-label="Close"><span aria-hidden="true">×</span></button></div>
+        <div class="modal-body">
+          <div class="alert alert-primary">Changes might take several minutes to show publicly! Info shown below is always up to date.</div>
+          <div class="mt-3"><h6>Package Status</h6><div class="text-success" id="legacy-status">Active</div></div>
+          <div class="mt-3"><h6>Edit categories</h6><div class="w-100"><div id="legacy-select"></div></div></div>
+          <div class="alert alert-warning mt-2 mb-0"><p class="mb-0" id="legacy-saving">Saving...</p></div>
+        </div>
+        <div class="modal-footer d-flex justify-content-between">
+          <form method="POST" action="#"><input type="submit" class="btn btn-warning text-capitalize mr-2" name="deprecate" value="deprecate" id="legacy-deprecate"></form>
+          <button type="button" class="btn btn-success" id="legacy-save">Save changes</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</body></html>`;
+
+await test('Manage Package（v2）：标题/状态/分类/下架/弃用/警告/反馈全部中文化，UGC 不动', async () => {
+    const dom = boot(TS_MANAGE_MODAL_HTML, 'https://thunderstore.io/c/gtfo/p/HawChow/My_Pack/');
+    const d = dom.window.document;
+    assert.strictEqual(d.getElementById('mp-trigger').textContent, '管理模组', '触发器未翻译');
+    assert.strictEqual(d.getElementById('mp-title').textContent, '管理模组', '弹窗标题未翻译');
+    const modalText = d.getElementById('mp-modal').textContent;
+    assert.ok(modalText.includes('软件包状态'), 'Package status 未翻译');
+    assert.ok(modalText.includes('未弃用'), 'Not deprecated 未翻译');
+    assert.ok(modalText.includes('编辑分类'), 'Edit categories 未翻译');
+    assert.strictEqual(d.getElementById('cat-input').getAttribute('placeholder'), '选择分类', 'Select categories placeholder 未翻译');
+    assert.ok(modalText.includes('已上架'), 'Listed 未翻译');
+    assert.ok(modalText.includes('变更可能需要几分钟才会公开显示'), 'info 警告未翻译');
+    assert.ok(modalText.includes('下架后，本页面也将无法访问。'), 'danger 警告未翻译');
+    assert.strictEqual(d.getElementById('unlist').textContent, '下架');
+    assert.strictEqual(d.getElementById('deprecate').textContent, '标记为已弃用', '弃用口径应为「标记为已弃用」');
+    assert.strictEqual(d.getElementById('save').textContent, '保存更改');
+    assert.strictEqual(d.getElementById('dep-warning').textContent,
+        '此软件包已被标记为弃用，可能不再维护。建议寻找替代方案。', '已弃用提示条未翻译');
+    assert.strictEqual(d.getElementById('toast-text').textContent, '软件包已标记为弃用', 'Toast 反馈未翻译');
+    /* 分类枚举（已选项 chip + 选项面板）复用 TS_ENUM_ZH */
+    assert.strictEqual(d.getElementById('chip-qol').textContent, '体验优化', '已选分类 chip 未翻译');
+    assert.strictEqual(d.getElementById('chip-lib').textContent, '库', '已选分类 chip（Libraries）未翻译');
+    assert.strictEqual(d.getElementById('opt-qol').textContent, '体验优化', '分类选项未翻译');
+    assert.strictEqual(d.getElementById('opt-exp').textContent, '实验性', '分类选项（Experimental）未翻译');
+    /* 负例：描述正文里的同串不被牵连；管理员入口 aria-label 单独命中 */
+    assert.strictEqual(d.getElementById('ugc-desc').textContent,
+        'A mod that literally says Quality of Life, Experimental and Unlist in its description.',
+        '描述正文不得翻译');
+    assert.strictEqual(d.getElementById('admin').getAttribute('aria-label'), '软件包管理后台', '管理入口 aria-label 未翻译');
+    assert.strictEqual(d.getElementById('rev-trigger').textContent, '审核', 'Review 未翻译');
+    /* 关闭逐字还原 */
+    const api = dom.window.__MODS_ZH__;
+    api.setEnabled(false);
+    assert.strictEqual(d.getElementById('mp-title').textContent, 'Manage Package', '关闭后标题未还原');
+    assert.strictEqual(d.getElementById('chip-qol').textContent, 'Quality of Life', '关闭后分类 chip 未还原');
+    api.setEnabled(true);
+    assert.strictEqual(d.getElementById('mp-title').textContent, '管理模组', '再次开启未复原');
+    dom.window.close();
+});
+
+await test('Manage Package 标题已翻成「管理模组」后锚点依然生效（新插入节点继续翻译）', async () => {
+    const dom = boot(TS_MANAGE_MODAL_HTML, 'https://thunderstore.io/c/gtfo/p/HawChow/My_Pack/');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    assert.strictEqual(d.getElementById('mp-title').textContent, '管理模组');
+    api.rescan();
+    assert.strictEqual(d.getElementById('mp-title').textContent, '管理模组', '重复扫描不得改写标题');
+    d.getElementById('deprecate').textContent = 'Undeprecate';
+    await wait(20);
+    api.rescan();
+    assert.strictEqual(d.getElementById('deprecate').textContent, '取消弃用标记',
+        '标题已中文化后锚点失效，动态按钮未翻译');
+    d.getElementById('unlist').textContent = 'Confirm unlist';
+    await wait(20);
+    api.rescan();
+    assert.strictEqual(d.getElementById('unlist').textContent, '确认下架', '动态确认态未翻译');
+    dom.window.close();
+});
+
+await test('Manage Package（legacy TS UI 外壳）：.modal-content 同一套词条命中，submit value 不动', async () => {
+    const dom = boot(TS_MANAGE_LEGACY_HTML, 'https://thunderstore.io/c/gtfo/p/HawChow/My_Pack/');
+    const d = dom.window.document;
+    assert.strictEqual(d.getElementById('legacy-trigger').getAttribute('aria-label'), '管理模组', '触发器 aria-label 未翻译');
+    assert.strictEqual(d.getElementById('legacy-title').textContent, '管理模组', 'legacy 标题未翻译');
+    assert.ok(d.getElementById('legacy-modal').textContent.includes('软件包状态'), 'legacy Package Status 未翻译');
+    assert.strictEqual(d.getElementById('legacy-status').textContent, '正常', 'legacy Active 未翻译');
+    assert.ok(d.getElementById('legacy-modal').textContent.includes('编辑分类'), 'legacy Edit categories 未翻译');
+    assert.strictEqual(d.getElementById('legacy-saving').textContent, '正在保存…', 'legacy Saving... 未翻译');
+    assert.strictEqual(d.getElementById('legacy-save').textContent, '保存更改');
+    /* 已知局限：legacy 弃用按钮文字来自 <input type="submit" value="deprecate">（CSS text-capitalize），
+     * 引擎只翻文本节点与 placeholder/aria-label/title，不碰 input 的 value，避免误伤用户输入。 */
+    assert.strictEqual(d.getElementById('legacy-deprecate').getAttribute('value'), 'deprecate', 'submit value 不得改写');
+    dom.window.close();
+});
+
+/* Nexus 旧文件页真实结构（2026-12 抓取 /skyrimspecialedition/mods/266?tab=files） */
+const NX_FILES_HTML = `<!DOCTYPE html><html><body>
+  <div id="mod_files" class="container tab-files condensed">
+    <div class="tabbed-section tabbed-block files-tabs" id="file-container-main-files">
+      <div class="file-category-header"><h2>Main files</h2></div>
+      <div class="accordionitems"><dl class="accordion">
+        <dt id="file-1" class="file-expander-header clearfix accopen" data-name="Manual download">
+          <div style="display: flex;">
+            <p id="file-name">Manual download</p>
+            <div class="file-download-stats clearfix"><ul class="stats">
+              <li class="stat-uploaddate"><div class="statitem">
+                <div class="titlestat" id="stat-uploaded">Date uploaded</div>
+                <div class="stat"><time datetime="2026-12-04T12:21:00">04 December 2026, 12:21PM</time></div>
+              </div></li>
+              <li><div class="statitem"><div class="titlestat" id="stat-size">File size</div><div class="stat">175.7MB</div></div></li>
+            </ul></div>
+          </div>
+        </dt>
+      </dl></div>
+    </div>
+    <div class="tabbed-section files-tabs" id="file-container-optional-files">
+      <div class="file-category-header"><h2 id="optional-heading">Optional files</h2></div>
+    </div>
+    <div class="tabbed-block"><div class="inline-flex actions">
+      <a class="btn-ajax-manifest" id="preview-link">Preview file contents</a>
+    </div>
+    <a href="/skyrimspecialedition/mods/266?tab=files&amp;version_history=850248" id="version-link">Version<span> history</span></a>
+    <a href="/skyrimspecialedition/mods/266?tab=files&amp;file_id=1&amp;nmm=1" id="archive-link">File archive</a></div>
+    <mod-download-modal id="dl-modal"><div><button id="mm">Mod manager download</button><button id="manual">Manual download</button></div></mod-download-modal>
+  </div>
+  <div class="mod-description" id="nx-desc">Manual download is the fallback when Vortex is not installed. Optional files can be skipped.</div>
+</body></html>`;
+
+const NX_COLLECTIONS_HTML = `<!DOCTYPE html><html><body>
+  <h1 class="text-heading-md"><span class="line-clamp-2 break-words" id="col-h1">Skyrim Special Edition collections</span></h1>
+  <h3 class="text-body-lg text-neutral-subdued"><span id="col-lead">Install hundreds of mods with the click of a button. </span><a class="nxm-link" href="https://modding.wiki/en/nexusmods/collections/about" id="col-link">Learn more about collections</a><span>.</span></h3>
+  <div class="card"><p class="text-title-sm flex items-center gap-x-0.5 rounded-b px-1.5 py-1 bg-info-weak text-info-50"><svg></svg><span class="px-0.5 leading-5" id="badge">Easy install</span></p></div>
+  <h1 id="all-h1">All collections</h1>
+  <h1 id="ugc-h1">My collections of everything</h1>
+</body></html>`;
+
+await test('Nexus 旧文件页：分段/动作/元数据中文化，作者文件名与描述同名保持原文', async () => {
+    const dom = boot(NX_FILES_HTML, 'https://www.nexusmods.com/skyrimspecialedition/mods/266');
+    const d = dom.window.document;
+    assert.strictEqual(d.getElementById('file-container-main-files').querySelector('h2').textContent, '主文件', 'Main files 未翻译');
+    assert.strictEqual(d.getElementById('optional-heading').textContent, '可选文件', 'Optional files 未翻译');
+    assert.strictEqual(d.getElementById('preview-link').textContent, '预览文件内容', 'Preview file contents 未翻译');
+    assert.strictEqual(d.getElementById('archive-link').textContent, '文件归档', 'File archive 未翻译');
+    /* Version history 常被拆成两个文本节点：Version 由词库翻、尾部节点由 rawPatterns 补齐 */
+    assert.strictEqual(d.getElementById('version-link').textContent, '版本历史', 'Version history（拆节点）未翻译');
+    assert.strictEqual(d.getElementById('stat-uploaded').textContent, '上传日期', 'Date uploaded 未翻译');
+    assert.strictEqual(d.getElementById('stat-size').textContent, '文件大小', 'File size 未翻译');
+    assert.strictEqual(d.querySelector('#mm').textContent, '模组管理器下载', 'Mod manager download 未翻译');
+    assert.strictEqual(d.querySelector('#manual').textContent, '手动下载', 'Manual download 按钮未翻译');
+    /* 负例：作者给文件起名 Manual download，文件名节点不得被翻 */
+    assert.strictEqual(d.getElementById('file-name').textContent, 'Manual download', '作者文件名不得翻译');
+    assert.strictEqual(d.getElementById('nx-desc').textContent,
+        'Manual download is the fallback when Vortex is not installed. Optional files can be skipped.',
+        '描述正文不得翻译');
+    dom.window.close();
+});
+
+await test('Nexus 合集页：游戏名保留、后缀与说明/徽章中文化，All collections 与 UGC 标题不动', async () => {
+    const dom = boot(NX_COLLECTIONS_HTML, 'https://www.nexusmods.com/games/skyrimspecialedition/collections');
+    const d = dom.window.document;
+    assert.strictEqual(d.getElementById('col-h1').textContent, 'Skyrim Special Edition 合集', '合集页标题未翻译');
+    assert.strictEqual(d.getElementById('col-lead').textContent, '一键安装数百个模组。 ', '合集页说明未翻译');
+    assert.strictEqual(d.getElementById('col-link').textContent, '了解合集的运作方式', 'Learn more about collections 未翻译');
+    assert.strictEqual(d.getElementById('col-link').getAttribute('href'),
+        'https://modding.wiki/en/nexusmods/collections/about', '内联链接 href 不得改动');
+    assert.strictEqual(d.getElementById('badge').textContent, '一键安装', 'Easy install 徽章未翻译');
+    assert.strictEqual(d.getElementById('all-h1').textContent, '所有合集', 'All collections 未翻译');
+    assert.strictEqual(d.getElementById('ugc-h1').textContent, 'My collections of everything', '用户标题不得翻译');
+    dom.window.close();
+});
+
 console.log('\n' + passed + ' passed, ' + failures.length + ' failed');
 if (failures.length) {
     for (const f of failures) console.error('\n--- ' + f.name + '\n' + (f.error && f.error.stack || f.error));

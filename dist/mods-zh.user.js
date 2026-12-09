@@ -2,9 +2,9 @@
 // @name         模组站工具箱
 // @name:en      Mod Site Toolbox
 // @namespace    https://github.com/hawchou1995/mods-zh
-// @version      1.0.11
-// @description  中文化 Thunderstore 与 Nexus Mods 的界面元素：导航、按钮、筛选器、分类、语言、排序、下载区、面包屑、相对时间与日期。含可独立开关的广告净化与广告拦截检测兼容（不伪造 Premium、不改下载地址）。不翻译模组名称、作者、描述与评论。问题反馈：https://qingju.me/
-// @description:en  Localize Thunderstore and Nexus Mods UI into Simplified Chinese. Includes separately switchable ad cleanup and adblock-detection compatibility (no fake Premium, no download URL changes, no speed promise). Mod names, authors and descriptions stay untranslated. Feedback: https://qingju.me/
+// @version      1.0.12
+// @description  中文化 Thunderstore、Nexus Mods 与 mod.io 的界面元素：导航、按钮、筛选器、分类、语言、排序、下载区、面包屑、相对时间与日期。含可独立开关的广告净化与广告拦截检测兼容（不伪造 Premium、不改下载地址）。不翻译模组名称、作者、描述与评论。问题反馈：https://qingju.me/
+// @description:en  Localize Thunderstore, Nexus Mods and mod.io UI into Simplified Chinese. Includes separately switchable ad cleanup and adblock-detection compatibility (no fake Premium, no download URL changes, no speed promise). Mod names, authors and descriptions stay untranslated. Feedback: https://qingju.me/
 // @author       hawchou1995
 // @license      GPL-3.0
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=thunderstore.io
@@ -12,6 +12,13 @@
 // @match        https://www.nexusmods.com/*
 // @match        https://nexusmods.com/*
 // @match        https://users.nexusmods.com/*
+// @match        https://forums.nexusmods.com/*
+// @match        https://help.nexusmods.com/*
+// @match        https://wiki.nexusmods.com/*
+// @match        https://api-docs.nexusmods.com/*
+// @match        https://next.nexusmods.com/*
+// @match        https://mod.io/*
+// @match        https://docs.mod.io/*
 // @run-at       document-start
 // @grant        GM_registerMenuCommand
 // @grant        GM_unregisterMenuCommand
@@ -28,7 +35,7 @@
 (function () {
     'use strict';
 
-    const VERSION = "1.0.11";
+    const VERSION = "1.0.12";
 
 /* =============================================================================
  * _registry.js —— 站点注册表
@@ -500,6 +507,9 @@ SITES.push({
     id: 'thunderstore',
     name: 'Thunderstore',
     match: /(^|\.)thunderstore\.io$/,
+    /* 元数据可达性：这些主机必须同时出现在 userscript 的 @match 里
+     * （test/smoke.test.mjs 的「元数据 reachability」用例双向核对，少一条就失败）。 */
+    hosts: ['thunderstore.io'],
 
     /* 忽略区域：mod 名称 / 作者名 / 描述正文 / 代码块 / 用户输入
      * Thunderstore 前端为 React，类名是编译哈希，因此按语义类名片段与标签名过滤，
@@ -995,6 +1005,135 @@ SITES.push({
                 [/^an?\s+hour ago$/i, '1 小时前'],
             ],
         },
+
+        /* ---------------- 作者 Manage Package 弹窗（v1.0.12） ----------------
+         * 生产 bundle /assets/packageListing-CPND-PWj.js（2026-12 抓取）：
+         *   <button><svg/>Manage Package</button>                       ← 触发器（在 .package-listing__management 里）
+         *   Radix Dialog → <div class="modal modal__content …" role="dialog">
+         *     <h2 class="modal__title">Manage Package</h2>
+         *     <div class="modal__body">
+         *       <div class="alert alert--variant--info"><span class="alert__content">Changes might …</span></div>
+         *       <section class="manage-package__block">
+         *         <p class="manage-package__label">Package status</p><span class="tag …">Deprecated|Not deprecated</span>
+         *       </section>
+         *       <section class="manage-package__block">
+         *         <p class="manage-package__label">Edit categories</p>
+         *         <div … placeholder="Select categories|Loading categories…">
+         *       </section>
+         *       <section class="manage-package__block">
+         *         <p class="manage-package__label">Listed</p>
+         *         <p class="manage-package__description">Control if the package is listed …</p>
+         *         <div class="alert … danger">When you unlist the package …</div>
+         *         <button>Unlist|Confirm unlist|Unlisting…</button>
+         *       </section>
+         *     </div>
+         *     <div class="modal__footer">
+         *       <button class="manage-package__deprecate-button">Deprecate|Confirm deprecate|Deprecating…|Undeprecate|…</button>
+         *       <button>Save changes|Saving…</button> 或 <button>Close</button>
+         *     </div>
+         *   </div>
+         * 弹层由 Radix Portal 挂到 body，不在页面原位置，所以按 .modal__content / .modal-content
+         * （v2 与 legacy 两种外壳）+ 标题锚点定位；同一套 modal 组件还承载审核/举报弹窗，
+         * 标题锚点只让「Manage Package」这一个生效。
+         * legacy 版（上游公共 TS UI builder/src/components/PackageManagement/Modal.tsx）
+         * 结构是 .modal > .modal-dialog > .modal-content > .modal-header > .modal-title，
+         * body 里是 <h6>Package Status</h6> / <h6>Edit categories</h6> / .alert 状态行，
+         * footer 是 deprecate / undeprecate / unlist 三个 submit 与 Save changes。
+         * 分类多选里的选项是社区分类枚举，由紧随其后的 TS_ENUM_ZH 规则处理，本规则不碰。 */
+        {
+            pages: ['package'],
+            selector: '.modal__content, .modal-content',
+            include: 'Manage Package',
+            dict: {
+                'Manage Package': '管理模组',
+                'Package status': '软件包状态',
+                'Package Status': '软件包状态',
+                'Deprecated': '已弃用',
+                'Not deprecated': '未弃用',
+                'Active': '正常',
+                'Edit categories': '编辑分类',
+                'Select categories': '选择分类',
+                'Loading categories…': '正在加载分类…',
+                'Listed': '已上架',
+                'Control if the package is listed on Thunderstore (in any community).':
+                    '控制软件包是否在 Thunderstore（任意社区）上架。',
+                'When you unlist the package, this page too will become unavailable.':
+                    '下架后，本页面也将无法访问。',
+                'Unlist': '下架',
+                'Confirm unlist': '确认下架',
+                'Unlisting…': '正在下架…',
+                /* 弃用口径（协调者批准）：弃用 = 标记为已弃用，与「下架」明确分开；
+                 * 站点原文 Deprecate/Undeprecate 都不含“上架”语义。 */
+                'Deprecate': '标记为已弃用',
+                'Confirm deprecate': '确认标记为已弃用',
+                'Deprecating…': '正在标记为已弃用…',
+                'Undeprecate': '取消弃用标记',
+                'Confirm undeprecate': '确认取消弃用标记',
+                'Undeprecating…': '正在取消弃用标记…',
+                'Save changes': '保存更改',
+                'Saving…': '正在保存…',
+                'Saving...': '正在保存…',
+                'Update': '更新',
+                'Updating…': '正在更新…',
+                'Updating...': '正在更新…',
+                'Changes saved successfully!': '更改已保存成功！',
+                'Changes might take several minutes to show publicly! Info shown below is always up to date.':
+                    '变更可能需要几分钟才会公开显示！下方信息始终为最新。',
+            },
+        },
+        /* 同一弹窗里的分类枚举（多选项 + 已选项 chip + 选项面板）。
+         * 两个版本都是把社区分类名直接当 label 渲染（v2 多选、legacy react-select），
+         * 这些 label 就是 TS_ENUM_ZH 里的分类枚举，所以复用同一张冻结表，
+         * 不另写译文；出了弹窗（README、描述、卡片标题）一个字节都不动。
+         * 容器同样用标题锚点定位，标题已被翻成「管理模组」时靠 INCLUDE_TARGETS 的中英双态继续命中。 */
+        {
+            pages: ['package'],
+            selector: '.modal__content, .modal-content',
+            include: 'Manage Package',
+            dict: TS_ENUM_ZH,
+        },
+        /* 触发器与管理员入口（同一容器）：按钮文字 + 两个 only-icon 链接的 aria-label / tooltip 文案 */
+        {
+            pages: ['package'],
+            selector: '.package-listing__management',
+            dict: {
+                'Manage Package': '管理模组',
+                'Review': '审核',
+                'Package Admin': '软件包管理后台',
+                'Package Listing Admin': '软件包列表管理后台',
+            },
+        },
+        {
+            /* legacy 版触发器没有 .package-listing__management 外壳，自带 aria-label="Manage Package"：
+             * 用它自身做锚点翻 aria-label（只有这一个元素命中，别处同名 aria-label 也是同一个按钮）。 */
+            pages: ['package'],
+            selector: '[aria-label="Manage Package"]',
+            dict: { 'Manage Package': '管理模组' },
+        },
+        /* 已弃用提示条：<div class="alert alert--variant--warning"><span class="alert__content">…</span></div>
+         * 只在详情内容区里查，README/描述正文里的同句不受影响。 */
+        {
+            pages: ['package'],
+            selector: '.package-listing__package-content-section .alert',
+            dict: {
+                'This package has been deprecated and may no longer be maintained. We recommend looking for an alternative.':
+                    '此软件包已被标记为弃用，可能不再维护。建议寻找替代方案。',
+            },
+        },
+        /* 操作结果反馈（Toast）：<div class="toast"><span class="toast__content">Package deprecated</span>…
+         * 文案来自上面的 Manage Package 流程与审核流程，四串都是完整状态句。 */
+        {
+            pages: 'all',
+            selector: '.toast',
+            dict: {
+                'Categories saved': '分类已保存',
+                'Package deprecated': '软件包已标记为弃用',
+                'Package undeprecated': '已取消弃用标记',
+                'Package unlisted': '软件包已下架',
+                'Package approved': '软件包已通过审核',
+                'Package rejected': '软件包已被拒绝',
+            },
+        },
         /* ---------------- 详情侧栏 Dependants 计数（v1.0.11） ----------------
          * <a class="link" href="…/dependants/">14<!-- --> other mods</a>
          * 站方模板固定用复数（0/1 也不换词）。单文本节点形态走这条规则；
@@ -1322,6 +1461,12 @@ SITES.push({
     id: 'nexus',
     name: 'Nexus Mods',
     match: /(^|\.)nexusmods\.com$/,
+    /* 元数据可达性：一方 HTML 页全在这 8 个主机上，@match 必须逐条覆盖
+     * （next 的接口/资源路径由 detect 判成 asset，不启动引擎）。 */
+    hosts: [
+        'www.nexusmods.com', 'nexusmods.com', 'users.nexusmods.com', 'forums.nexusmods.com',
+        'help.nexusmods.com', 'wiki.nexusmods.com', 'api-docs.nexusmods.com', 'next.nexusmods.com',
+    ],
 
     /* 硬 UGC：即便落在被 allow 放行的固定容器（页头门户 / 页脚）里，也一律保持原文。
      * 模组标题、作者链接、描述/README 正文、文件名、代码块都是用户内容。 */
@@ -1343,6 +1488,9 @@ SITES.push({
         '[class*="comment"]', '[class*="Comment"]',
         '[class*="markdown"]', '[class*="prose"]',
         '[class*="mod-title"]', '[class*="file-name"]',
+        /* 旧文件页的文件名是 <dt class="file-expander-header"><div><p>文件名</p>，
+         * 没有 file-name 类名：作者给文件起名 Manual download / Optional files 也必须原样。 */
+        'dt.file-expander-header p',
         // 2026 新前端的卡片结构（data-e2eid 稳定标识）：标题/作者/摘要都是 UGC
         '[data-e2eid="mod-tile-title"]', '[data-e2eid="mod-tile-summary"]', '[data-e2eid="user-link"]',
         // 游戏名链接仍整棵跳过；卡片上的分类元数据是同一 URL 族里的固定 UI，单独放行
@@ -1360,6 +1508,13 @@ SITES.push({
         if (host.indexOf('users.nexusmods.com') === 0) return 'account';
         if (host.indexOf('forums.nexusmods.com') === 0) return 'forums';
         if (host.indexOf('help.nexusmods.com') === 0 || host.indexOf('wiki.nexusmods.com') === 0 || host.indexOf('api-docs.nexusmods.com') === 0) return 'support';
+        /* next.nexusmods.com 是一方上传/管理应用（导航里的 UPLOAD A MOD 就指向它）。
+         * 只在这里补「非 HTML」判定（接口/静态资源/下载流 → asset，引擎不启动）；
+         * 其余路径继续走下面的页型判定，行为与放宽 @match 之前完全一致。 */
+        if (host.indexOf('next.nexusmods.com') === 0) {
+            if (/^\/(?:api|assets|_next|static|downloads?)\//.test(path)) return 'asset';
+            if (/\.(?:json|js|css|map|png|jpe?g|webp|avif|svg|ico|woff2?|zip|7z|rar)$/i.test(path)) return 'asset';
+        }
         if (path === '/' || path === '') return 'home';
         if (/^\/games\/[^/]+\/mods\/\d+/.test(path)) return 'mod';
         if (/^\/[^/]+\/mods\/\d+/.test(path)) return 'mod';          // 旧版详情页
@@ -1374,6 +1529,9 @@ SITES.push({
         if (path.indexOf('/users/') === 0) return 'account';
         return 'global';
     },
+
+    /* 非 HTML 页型：@match 覆盖到一方域名后，接口/下载/静态资源不启动引擎（见 engine 的 siteSkipPage） */
+    skipPages: ['asset'],
 
     dict: {
         /* ---------------- 全站：顶部导航 / 页脚 ---------------- */
@@ -1682,6 +1840,18 @@ SITES.push({
             'Hide adult content': '隐藏成人内容',
             'Highest rated': '评分最高',
             'Collections per page': '每页合集数',
+
+            /* ---------------- 合集页头部（v1.0.12） ----------------
+             * 实机 DOM（2026-12 抓取 /games/skyrimspecialedition/collections）：
+             *   <h1 …><span class="line-clamp-2 break-words">Skyrim Special Edition collections</span></h1>
+             *   <h3 class="text-body-lg text-neutral-subdued"><span>Install hundreds of mods with the click of a button. </span>
+             *     <a class="nxm-link …" href="https://modding.wiki/en/nexusmods/collections/about">Learn more about collections</a><span>.</span></h3>
+             * 游戏名是插值：h1 只换「 collections」后缀（scoped 规则），游戏名一个字节不动。 */
+            'Install hundreds of mods with the click of a button.': '一键安装数百个模组。',
+            'Learn more about collections': '了解合集的运作方式',
+            /* 合集徽章（站点官方标注，实测 <p class="… bg-info-weak …"><svg/><span>Easy install</span></p>） */
+            'Easy install': '一键安装',
+            'Highly reliable setup and install.': '安装与配置高度可靠。',
         },
 
         /* ---------------- 图片与视频列表 ---------------- */
@@ -1955,6 +2125,26 @@ SITES.push({
             'Adult content': '成人内容',
             'This mod is not supported on older versions': '此模组不支持旧版本',
             'LEARN MORE': '了解更多',
+
+            /* ---------------- FILES 标签页（v1.0.12） ----------------
+             * 实机 DOM（2026-12 抓取 /skyrimspecialedition/mods/266?tab=files）：
+             *   <div id="mod_files" class="container tab-files …">
+             *     <div id="file-container-main-files" class="tabbed-section tabbed-block files-tabs">
+             *       <div class="file-category-header"><h2>Main files</h2></div>
+             *       <dl class="accordion"><dt class="file-expander-header" data-name="…">
+             *         <div><div class="result safe">…</div>
+             *           <p>Unofficial Skyrim Special Edition Patch</p>      ← 文件名（UGC，见 ignore）
+             *           <div class="file-download-stats"><ul class="stats">
+             *             <li class="stat-uploaddate"><div class="statitem">
+             *               <div class="titlestat">Date uploaded</div><div class="stat">…
+             * 分段标题、文件动作、下载方式、元数据标签全部只走 scoped 规则（见文件末尾），
+             * 不进页词库：文件名/描述正文里恰好叫 "Manual download" 的串必须保持原文。 */
+            /* 新前端（/games/<game>/mods/<id>）的 AI 声明标签，取自站点公开 i18n 词表
+             * （aiUsages.generated / assisted / media）；样例模组未触发该声明，DOM 位置未验证，
+             * 因此只放进 mod 页词库，不做全局替换。 */
+            'AI-Generated': 'AI 生成',
+            'AI Assisted': 'AI 辅助',
+            'AI Media': 'AI 媒体',
         },
 
         /* ---------------- 账号页 users.nexusmods.com ---------------- */
@@ -2158,6 +2348,434 @@ SITES.push({
             dict: NX_NAV_VOCAB,
             patterns: [[/^(.+) \(([\d,]+)\)$/, nxNavCounted]],
         },
+        /* ---------------- 旧文件页 FILES 分段与动作（v1.0.12） ----------------
+         * 实机 DOM（见 docs/evidence/nexus-files-collections-2026-12.md）：
+         *   <div class="file-category-header"><h2>Main files</h2></div>
+         * 分段标题（Main files / Update files / Optional files / Old files /
+         * Miscellaneous files / Archived files / Deleted files）只在 #mod_files 里翻，
+         * 别的页面、mod 标题、描述正文里的同串一个字节都不动。 */
+        {
+            pages: ['mod'],
+            selector: '#mod_files .file-category-header h2',
+            dict: {
+                'Main files': '主文件',
+                'Update files': '更新文件',
+                'Optional files': '可选文件',
+                'Old files': '旧版文件',
+                'Miscellaneous files': '杂项文件',
+                'Archived files': '归档文件',
+                'Deleted files': '已删除文件',
+            },
+        },
+        {
+            /* 文件卡片的元数据标签：<div class="titlestat">Date uploaded</div> 等。
+             * 只在 .file-download-stats 里翻；文件名（dt > div > p）与描述正文里的同串不受影响。 */
+            pages: ['mod'],
+            selector: '#mod_files .file-download-stats .titlestat',
+            dict: {
+                'Date uploaded': '上传日期',
+                'File size': '文件大小',
+            },
+        },
+        {
+            /* 文件卡片动作：<a class="btn-ajax-manifest">Preview file contents</a>、
+             * <a href="…&version_history=850248">Version history</a>、<a>File archive</a>。
+             * Version history 在渲染上常被拆成 "Version" + " history" 两个文本节点，
+             * "Version" 由 mod 词库翻，尾部节点用 rawPatterns（按原始文本、保留前导空白）补齐。 */
+            pages: ['mod'],
+            selector: '#mod_files a',
+            dict: {
+                'Preview file contents': '预览文件内容',
+                'Version history': '版本历史',
+                'File archive': '文件归档',
+            },
+            /* 拆节点时尾部是 " history"（带前导空格）：中文不留这个空格，直接接成「版本历史」 */
+            rawPatterns: [[/^\s+history$/, '历史']],
+        },
+        {
+            /* 下载方式弹层是一方自定义元素 <mod-download-modal>（服务端渲染时就存在，默认收起）。
+             * 两个按钮的文字只在该元素内部翻。 */
+            pages: ['mod'],
+            selector: 'mod-download-modal',
+            dict: {
+                'Mod manager download': '模组管理器下载',
+                'Manual download': '手动下载',
+            },
+        },
+        /* ---------------- 合集页头部与徽章（v1.0.12） ----------------
+         * <h1><span>Skyrim Special Edition collections</span></h1>：游戏名是插值，只换后缀。
+         * <h3 class="text-body-lg text-neutral-subdued">…</h3>：一行固定说明 + 内联链接。 */
+        {
+            pages: ['collection'],
+            selector: 'h1',
+            /* 「All collections」是列表页自己的固定标题，先用词条精确命中；
+             * 其余 "<游戏名> collections" 才走后缀规则，游戏名一个字节都不动。 */
+            dict: { 'All collections': '所有合集' },
+            patterns: [[/^(.+?) collections$/, '$1 合集']],
+        },
+        {
+            pages: ['collection'],
+            selector: 'h3[class*="text-body-lg"]',
+            /* 内联链接 href 含 /collections/，命中全局 ignore 的整族保护：只在这里放行 h3 自身。 */
+            allow: 'h3[class*="text-body-lg"]',
+            dict: {
+                'Install hundreds of mods with the click of a button.': '一键安装数百个模组。',
+                'Learn more about collections': '了解合集的运作方式',
+            },
+        },
+        {
+            /* 官方合集徽章：<p class="… bg-info-weak …"><svg/><span>Easy install</span></p>。
+             * bg-info-weak 是站点徽章底色（实机唯一出现处），只在合集页生效。 */
+            pages: ['collection'],
+            selector: 'p[class*="bg-info-weak"]',
+            dict: {
+                'Easy install': '一键安装',
+                'Highly reliable setup and install.': '安装与配置高度可靠。',
+            },
+        },
+    ],
+});
+
+/* =============================================================================
+ * modio.js —— mod.io 词条（v1.0.12 新增，独立适配）
+ *
+ * 取证来源（2026-12 抓取，实机渲染后的 DOM 文本，见 docs/evidence/modio-2026-12.md）：
+ *   官网首页      https://mod.io/                                   （Product/Studios/Company 营销站）
+ *   游戏门户列表  https://mod.io/g                                  （分页 + Platforms/Date live 筛选）
+ *   游戏页        https://mod.io/g/drg                               （Featured/Mods/Collections 标签 + 模组卡片）
+ *   模组详情页    https://mod.io/g/drg/m/cosmetic-restriction-remover （Description/Discussion/Dependencies + 侧栏元数据）
+ *
+ * 站点是 Vue SPA，类名是 Tailwind 工具类（tw-flex / tw-text-xs …）+ 少量 mod-* 设计系统类。
+ * 词条以「页型 + 精确整串」为主（只认完整文本，不做子串替换），另加两条 scoped 规则：
+ * 模组卡片整张默认保护（`a[href*="/m/"]` 进 ignore），只有卡片里的真实控件（`button`）与
+ * 统计标签（`span.sr-only`）用 allow 放行 —— 卡片标题是用户文本，可能正好等于界面词条。
+ * 词条全部来自真实渲染文本；模组名/作者/描述/评论/文件名不进词表。
+ * h1 整体忽略（游戏名、模组名都在 h1 上），因此恰好叫 Share / Collections 的模组名不会被翻。
+ * ========================================================================== */
+
+SITES.push({
+    id: 'modio',
+    name: 'mod.io',
+    match: /(^|\.)mod\.io$/,
+    /* 元数据可达性：一方网页主机两个 —— 主站（门户/游戏页/模组页/合集页/官网）与文档站。
+     * 接口与 CDN 都不在这些主机上（api.mod.io / *.mod.io 的静态域不写 @match）。 */
+    hosts: ['mod.io', 'docs.mod.io'],
+
+    /* 忽略区域：
+     *   · 代码块与输入框（用户内容）
+     *   · h1/h2/h3：游戏名、模组名、详情页标题
+     *   · 描述 / 评论 / 更新日志正文：站点统一用 .mod-content / .mod-view-text 渲染
+     *   · 作者 / 用户链接：`a[href*="/u/"]`（形如 /g/<game>/u/<name>）
+     *   · 模组卡片锚点 `a[href*="/m/"]`：**整张卡片默认保护**（v1.0.12 复验修正）
+     * 实机结构（2026-12 抓取 https://mod.io/g/snowrunner，原文见 docs/evidence/modio-2026-12.md §8）：
+     *   <a href="/g/snowrunner/m/<slug>" class="…">                                   ← 整张卡片
+     *     <span class="tw-text-md tw-font-bold tw-line-clamp-2 tw-break-words">标题</span>   ← 用户文本
+     *     <a href="/g/snowrunner/u/gaskellgames">Gaskellgames</a>                      ← 作者
+     *     <span class="sr-only">Total downloads 9.5M</span><span>9.5M</span>           ← a11y 标签 + 可见值
+     *     <button …><span class="tw-transform">Subscribe</span></button>                ← 真实控件
+     *     <button …><span class="sr-only">Add to collection</span></button>
+     *   </a>
+     * 卡片标题是用户文本，完全可能正好叫 Subscribe / Collections / 甚至 "Total downloads 9.5M"，
+     * 因此卡片锚点整体按「保护」处理：只有站点真实控件（button）与统计标签（span.sr-only）
+     * 由下面两条 scoped 规则的 allow 放行，作者、图片 alt 与卡片里其它文字一个字节都不动。 */
+    ignore: [
+        'pre', 'code', 'kbd', 'textarea', '[contenteditable="true"]',
+        'h1', 'h2', 'h3',
+        '[class*="mod-content"]', '[class*="mod-view-text"]',
+        'a[href*="/u/"]', 'a[href*="/m/"]',
+        'script', 'style', 'noscript',
+    ].join(','),
+
+    /* 非 HTML 页型：@match 覆盖整个 mod.io / docs.mod.io 之后，接口/静态资源/下载流一律不启动引擎 */
+    skipPages: ['asset'],
+
+    /* 合集页与游戏页共用同一套标签与卡片外壳，词条直接复用 game 组 */
+    alias: { collection: 'game' },
+
+    detect(path, host) {
+        /* 文档站（docs.mod.io，Docusaurus）：只装 docs 词条；静态资源与搜索索引不启动 */
+        if (host && host.indexOf('docs.mod.io') === 0) {
+            if (/^\/(?:assets|img|fonts|search-index|sitemap)/i.test(path)) return 'asset';
+            if (/\.(?:json|js|mjs|css|map|png|jpe?g|webp|avif|gif|svg|ico|woff2?|xml|txt)$/i.test(path)) return 'asset';
+            return 'docs';
+        }
+        if (path === '/' || path === '') return 'home';
+        /* 接口、静态资源、下载流、图片/字体目录：不是 HTML 文档 */
+        if (/^\/(?:api|static|images|fonts|videos|srv|assets|download)(?:\/|$)/i.test(path)) return 'asset';
+        if (/\.(?:json|js|mjs|css|map|png|jpe?g|webp|avif|gif|svg|ico|woff2?|zip|7z|rar|dll)$/i.test(path)) return 'asset';
+        if (/^\/g\/?$/.test(path)) return 'games';
+        if (/^\/g\/[^/]+\/m\//.test(path)) return 'mod';
+        if (/^\/g\/[^/]+\/collections(?:\/|$)/.test(path)) return 'collection';
+        if (/^\/g\/[^/]+\/?$/.test(path)) return 'game';
+        return 'global';
+    },
+
+    dict: {
+        /* ---------------- 全站：官网顶栏 / 页脚 / 门户通用 ---------------- */
+        /* 实测：首页 nav 为 Open game portal / Features / Status / Support / Documentation /
+         * Repositories / Brand；页脚为 Terms of Use / Privacy Policy / Cookies / DMCA /
+         * About / Blog / Careers / Contact。Previous / Next 是门户列表与卡片轮播的翻页按钮。 */
+        global: {
+            'Open game portal': '打开游戏门户',
+            'Features': '功能',
+            'Status': '运行状态',
+            'Support': '支持',
+            'Documentation': '文档',
+            'Repositories': '代码仓库',
+            'Brand': '品牌',
+            'Terms of Use': '使用条款',
+            'Privacy Policy': '隐私政策',
+            'Cookies': 'Cookie 设置',
+            'DMCA': 'DMCA',
+            'About': '关于',
+            'Blog': '博客',
+            'Careers': '招聘',
+            'Contact': '联系我们',
+            /* 站点顶栏（实测 /g/snowrunner、/g/drg）：Recent / Add / Log in；
+             * Cookie 同意条：Manage your settings / Essential Only / Allow All。 */
+            'Recent': '最近',
+            'Add': '添加',
+            'Log in': '登录',
+            'Log In': '登录',
+            'Manage your settings': '管理你的设置',
+            'Essential Only': '仅必要项',
+            'Allow All': '全部允许',
+            'Previous': '上一页',
+            'Next': '下一页',
+        },
+
+        /* ---------------- 官网首页 https://mod.io/ ---------------- */
+        /* 实测 main 文本：Product / Studios / Company / "Enable, Create, Play." / Get started /
+         * Chat to our team / The trusted platform for top publishers and studios /
+         * "Official mod & UGC support in 4 simple steps" / 步骤标题 Ideate-Enable-Create-Play。 */
+        home: {
+            'Product': '产品',
+            'Studios': '工作室',
+            'Company': '公司',
+            'Enable, Create, Play.': '启用、创作、畅玩。',
+            'Get started': '开始使用',
+            'Chat to our team': '联系我们团队',
+            'The trusted platform for top publishers and studios': '顶级发行商与工作室信赖的平台',
+            'Official mod & UGC support in 4 simple steps': '四步实现官方模组与 UGC 支持',
+            'Ideate': '构思',
+            'Enable': '接入',
+            'Create': '创作',
+            'Play': '畅玩',
+        },
+
+        /* ---------------- 游戏门户列表 https://mod.io/g ---------------- */
+        /* 实测：标题 h5 "Games"；卡片统计 "Total mods" / "Total dowloads"（站点原文少一个 n）/
+         * "Today's downloads"；顶部结果数 "356 Games shown"；筛选区 "Platforms:" / "Date live:" /
+         * 取值 All / Last day；分页 "Page 1…"。 */
+        games: {
+            'Games': '游戏',
+            'Total mods': '模组总数',
+            'Total dowloads': '总下载量',
+            "Today's downloads": '今日下载量',
+            'Platforms:': '平台：',
+            'Date live:': '上线时间：',
+            'All': '全部',
+            'Last day': '最近一天',
+        },
+
+        /* ---------------- 游戏页 https://mod.io/g/<game> ---------------- */
+        /* 实测：标签 Featured / Mods / Collections / Guides / About & support；
+         * 排序 Trending；卡片统计 Total downloads / Filesize / Today's downloads；
+         * 订阅按钮 Subscribe / Subscribed；合集按钮 Add to collection。 */
+        game: {
+            'Featured': '精选',
+            'Mods': '模组',
+            'Collections': '合集',
+            'Guides': '指南',
+            'About & support': '关于与支持',
+            'Trending': '热门趋势',
+            'Total downloads': '总下载量',
+            'Filesize': '文件大小',
+            "Today's downloads": '今日下载量',
+            'Subscribe': '订阅',
+            'Subscribed': '已订阅',
+            'Add to collection': '加入合集',
+        },
+
+        /* ---------------- 模组详情页 https://mod.io/g/<game>/m/<slug> ---------------- */
+        /* 实测：面包屑末段 Mods；标签 Description / Discussion / Dependencies；
+         * 动作 Add to collection / Share / Report；订阅 Subscribe / Subscribed；
+         * 评价标签 Overwhelmingly Positive；侧栏 Total downloads / Today's downloads /
+         * Subscribers / Last updated / Date live / ID / Copy mod ID / TAGS。 */
+        mod: {
+            'Description': '描述',
+            'Discussion': '讨论',
+            'Dependencies': '依赖项',
+            'Share': '分享',
+            'Report': '举报',
+            'Subscribers': '订阅者',
+            'Last updated': '最后更新',
+            'Date live': '上线日期',
+            'Copy mod ID': '复制模组 ID',
+            'TAGS': '标签',
+            'Overwhelmingly Positive': '好评如潮',
+            /* 详情页同样是这几个固定控件（game 词库不在本页型装载，故此处重复登记同译） */
+            'Subscribe': '订阅',
+            'Subscribed': '已订阅',
+            'Add to collection': '加入合集',
+            'Filesize': '文件大小',
+            'Total downloads': '总下载量',
+            "Today's downloads": '今日下载量',
+        },
+    },
+
+    /* 官网首页大标题在 <h1> 里，而 h1 属于 UGC 保护（游戏名/模组名）：这条规则用 allow
+     * 只在首页把 h1 放行，词表里只有站点自己的固定标语。 */
+    scoped: [
+        {
+            pages: ['home'],
+            selector: 'h1',
+            allow: 'h1',
+            dict: {
+                'Enable, Create, Play.': '启用、创作、畅玩。',
+            },
+        },
+        /* ---------------- 模组卡片：默认整张保护，只放行真实控件与统计标签 ----------------
+         * 上面 ignore 已把 `a[href*="/m/"]` 整棵保护（卡片标题是用户文本）。这两条规则用 allow
+         * 只穿透「卡片里的真实站点控件」：
+         *   · 动作按钮：实机 <button …><span class="tw-transform">Subscribe</span></button>
+         *     与 <button …><span class="sr-only">Add to collection</span></button>
+         *   · 统计标签：实机 <span class="sr-only">Total downloads 9.5M</span>（可见值在旁边的
+         *     <span>9.5M</span>，纯数值不会被任何词条/正则命中，原样保留）
+         * pages: 'all'：卡片同时出现在游戏页、合集页、门户结果与模组页侧栏，锚点本身已经限定了范围，
+         * 出了卡片锚点这两条选择器什么也不命中。标题既不在 button 里也不是 span.sr-only，
+         * 所以标题恰好叫 Subscribe / Collections / "Total downloads 9.5M" 时保持原文。 */
+        {
+            pages: 'all',
+            selector: 'a[href*="/m/"] button',
+            allow: 'a[href*="/m/"] button',
+            dict: {
+                'Subscribe': '订阅',
+                'Subscribed': '已订阅',
+                'Add to collection': '加入合集',
+            },
+        },
+        {
+            pages: 'all',
+            selector: 'a[href*="/m/"] span.sr-only',
+            allow: 'a[href*="/m/"] span.sr-only',
+            patterns: [
+                [/^Total downloads (.+)$/, '总下载量 $1'],
+                [/^Filesize (.+)$/, '文件大小 $1'],
+                [/^Today's downloads (.+)$/, '今日下载量 $1'],
+                [/^Subscribers (.+)$/, '订阅者 $1'],
+                [/^Last updated (.+)$/, '最后更新 $1'],
+                [/^Date live (.+)$/, '上线日期 $1'],
+            ],
+        },
+        /* ---------------- docs.mod.io（Docusaurus 文档站） ----------------
+         * 实机结构（2026-12 抓取 https://docs.mod.io/）：
+         *   <a class="skipToContent_fXgn">Skip to main content</a>
+         *   <nav class="menu thin-scrollbar menu_SIkG">           ← 左侧文档导航
+         *     <a class="menu__link menu__link--sublist">Authentication</a> …
+         *   <div class="tocCollapsible_ETCw theme-doc-toc-mobile"><button class="clean-btn tocCollapsibleButton_TO0P">On this page</button></div>
+         *   <a class="theme-edit-this-page"><svg class="iconEdit_Z9Sw"/>Edit this page</a>
+         *   <button class="clean-btn theme-back-to-top-button backToTopButton_sjWU" aria-label="Scroll back to top">
+         *   <button class="DocSearch DocSearch-Button" aria-label="Search (Control+k)"><span class="DocSearch-Button-Placeholder">Search</span>
+         * 正文（.theme-doc-markdown.markdown / .col.markdown / article）属于文档内容，不在任何规则里，
+         * 因此不会被翻译；侧栏与工具条只按上面这些真实容器定域。 */
+        {
+            pages: ['docs'],
+            selector: '[class*="skipToContent"]',
+            dict: { 'Skip to main content': '跳到主要内容' },
+        },
+        {
+            pages: ['docs'],
+            selector: 'nav.menu',
+            dict: {
+                /* 分组标题在 DOM 里是 Title Case，CSS 只做 uppercase，因此两种写法都登记 */
+                'Overview': '概览',
+                'OVERVIEW': '概览',
+                'Game Integration': '游戏集成',
+                'GAME INTEGRATION': '游戏集成',
+                'Platforms': '平台',
+                'PLATFORMS': '平台',
+                'Features': '功能',
+                'FEATURES': '功能',
+                'Support': '支持',
+                'SUPPORT': '支持',
+                'Welcome': '欢迎',
+                'Getting Started': '快速开始',
+                'Launch Checklist': '上线清单',
+                'Terms & User Consent': '条款与用户同意',
+                'Cloud Cooking': '云端打包',
+                'Content Discovery': '内容发现',
+                'Embed Hub': '嵌入式中心',
+                'In-Game UI': '游戏内界面',
+                'Moderation': '审核',
+                'Monetization': '变现',
+                'Multiplayer': '多人游戏',
+                'Authentication': '身份验证',
+                'Contact Us': '联系我们',
+                /* 侧栏里与其它页型同名、但 docs 页型不装 game/mod 词库的条目（同键同译，见 smoke 冲突校验） */
+                'Collections': '合集',
+                'Dependencies': '依赖项',
+                'Metrics': '指标',
+                'Third Party Trademark Notices': '第三方商标声明',
+            },
+        },
+        {
+            pages: ['docs'],
+            selector: '[class*="tableOfContents"], [class*="tocCollapsible"], [class*="tocMobile"]',
+            dict: { 'On this page': '本页内容' },
+        },
+        {
+            /* 回到顶部按钮：<button class="clean-btn theme-back-to-top-button backToTopButton_sjWU"
+             * aria-label="Scroll back to top">（不在 ToC 容器里，单独一条） */
+            pages: ['docs'],
+            selector: '[class*="backToTopButton"]',
+            dict: { 'Scroll back to top': '回到顶部' },
+        },
+        {
+            pages: ['docs'],
+            selector: '[class*="theme-edit-this-page"]',
+            dict: { 'Edit this page': '编辑本页' },
+        },
+        {
+            pages: ['docs'],
+            selector: '[class*="DocSearch-Button"]',
+            dict: {
+                'Search (Control+k)': '搜索（Ctrl+K）',
+                'Search (Control+K)': '搜索（Ctrl+K）',
+                'Search': '搜索',
+            },
+        },
+        {
+            /* 文档页脚的分页导航：<nav class="pagination-nav"><a>…<div class="pagination-nav__label">Previous</div> */
+            pages: ['docs'],
+            selector: 'nav[class*="pagination-nav"]',
+            dict: { 'Previous': '上一页', 'Next': '下一页' },
+        },
+    ],
+
+    /* ---------------- 正则组（完整锚定） ----------------
+     * 只收纯模板：数字原样保留，前后缀是固定词。
+     *   356 Games shown  -> 356 款游戏
+     *   Page 3           -> 第 3 页
+     *   N days ago / N hours ago：与其余两站同样的相对时间口径。 */
+    patterns: [
+        [/^([\d,.]+[KMB]?) Games shown$/, '$1 款游戏'],
+        [/^Page (\d+)$/, '第 $1 页'],
+        /* 卡片统计在实机里是**一个文本节点**（标签 + 值连在一起，旁边还有一个 sr-only 的重复数值节点）：
+         *   <span>Total downloads 9.5M</span><span>9.5M</span>
+         * 值原样保留，只换标签；纯值节点不会被任何词条或正则命中，保持原样。 */
+        [/^Total downloads (.+)$/, '总下载量 $1'],
+        [/^Filesize (.+)$/, '文件大小 $1'],
+        [/^Today's downloads (.+)$/, '今日下载量 $1'],
+        [/^Subscribers (.+)$/, '订阅者 $1'],
+        [/^Last updated (.+)$/, '最后更新 $1'],
+        [/^Date live (.+)$/, '上线日期 $1'],
+        [/^just now$/i, '刚刚'],
+        [/^(\d+)\s*minute(s)? ago$/i, '$1 分钟前'],
+        [/^(\d+)\s*hour(s)? ago$/i, '$1 小时前'],
+        [/^(\d+)\s*day(s)? ago$/i, '$1 天前'],
+        [/^(\d+)\s*month(s)? ago$/i, '$1 个月前'],
+        [/^(\d+)\s*year(s)? ago$/i, '$1 年前'],
     ],
 });
 
@@ -2389,11 +3007,15 @@ function translateScopedRaw(node, el) {
  * 找不到就不启用该规则——分区（Sections）与分类（Categories）共用同一层 <details>。
  * host 取自 closest(rule.selector)：普通场景返回第二个参数元素本身，
  * 因此这里按 Element 处理（querySelectorAll 必须有）。 */
-const INCLUDED_ANCHOR = 'summary, [aria-label], h1, h2, h3, h4, legend, .collapsible__header';
+const INCLUDED_ANCHOR = 'summary, [aria-label], h1, h2, h3, h4, legend, .collapsible__header, .modal__title, .modal-title';
+/* 锚点的中英双态：include 写英文，但锚点标题本身会被**本条规则**翻译
+ * （Manage Package → 管理模组，Sections → 分区）。scopedIncludeHit 已优先比对原文，
+ * 这里再把译文登记一遍，保证标题先被写、原文丢失（或站点复写译文）时锚点依然成立。 */
 const INCLUDE_TARGETS = [
     ['Sections', '分区'],
     ['Categories', '分类'],
     ['Other filters', '其他筛选'],
+    ['Manage Package', '管理模组'],
 ];
 /* 结构性锚点：容器自身就是稳定的 DOM 语义，没有可见标题可对照。
  *   CardPackageTags —— 卡片分类徽标容器（链接里带 includedCategories=<uuid>） */
@@ -2495,6 +3117,24 @@ function siteHardUgcHit(el) {
     const sel = siteHardUgcSelector();
     if (!sel || !el || typeof el.closest !== 'function') return false;
     try { return !!el.closest(sel); } catch (e) { return false; }
+}
+
+/* 站点声明 site.skipPages：该页型不是 HTML 文档（JSON 接口、下载流、静态资源），
+ * 一律不启动引擎。用途是「@match 放宽到整个一方域名」之后仍不碰接口/下载/资源：
+ * 只看 pathname 判定，不读 DOM、不改任何状态。 */
+
+/* 内容类型兜底：@match 一旦覆盖到整个一方域名，非 HTML 文档（JSON 接口、图片、下载流）
+ * 即使 URL 长得像页面也不能启动。document.contentType 在 document-start 就可用；
+ * 取不到时（老引擎/特殊环境）返回 true，退回纯 pathname 判定。 */
+function documentIsHtml() {
+    let type = '';
+    try { type = String(document.contentType || '').toLowerCase(); } catch (e) { type = ''; }
+    if (!type) return true;
+    return type.indexOf('html') !== -1 || type.indexOf('xml') !== -1;
+}
+function siteSkipPage(site, page) {
+    if (!site || !site.skipPages) return false;
+    return site.skipPages.indexOf(page) !== -1;
 }
 
 /* 所有带 allow 的上下文规则的放行选择器并集：文本节点是否落在「被显式放行的固定 UI」里。
@@ -3096,18 +3736,28 @@ function onLocationChange() {
     const page = currentPage(State.site);
     if (page === State.page) return;
     State.page = page;
+    /* SPA 切到非 HTML 页型（接口/下载/资源）：撤掉观察与译文，一个字节都不留 */
+    if (siteSkipPage(State.site, page)) {
+        stopObserver();
+        restoreAll();
+        return;
+    }
     buildDict(State.site, page);
     // 只重建「按页型装配」的东西（词条/正则/上下文规则/ignore，buildDict 内完成）与页头名称保护；
     // 原文容器必须保留：SPA 切页不销毁导航、筛选控件等节点，重建会让这些节点的原文丢失，
     // 关闭开关时无法逐字还原（originals / attrOriginals / lastWritten 均为 WeakMap，随节点回收）。
     State.protectedNodes = new WeakSet();
-    if (State.enabled) scanRoot(document.body);
+    /* 从 skip 页型切回正常页型时观察器已被 stopObserver 撤掉：这里必须补挂，
+     * 否则 SPA 回到 HTML 路由后再插入的节点永远不会被翻译（startObserver 幂等）。 */
+    if (State.enabled) { startObserver(); scanRoot(document.body); }
 }
 
 function boot() {
     State.site = detectSite();
     if (!State.site) return false;
     State.page = currentPage(State.site);
+    /* 非 HTML 页型（JSON 接口 / 下载流 / 静态资源）：@match 放宽后仍不启动引擎 */
+    if (siteSkipPage(State.site, State.page)) return false;
     buildDict(State.site, State.page);
 
     /* Start during parsing: document-level observer + in-place translation of new nodes
@@ -4557,6 +5207,71 @@ const TS_PROMO_SELECTORS = [
     '.community-promo',
 ];
 
+/* ---- mod.io ----
+ * 取证：2026-12 https://mod.io/ 官方首页页尾的独立站方推广块（组件结构 + 文案 + 落点三重标识）。
+ * 实机 DOM（剥离 Twind 动画类后原样保留类名层级）：
+ *   <main>
+ *     <div class="mod-homepage-width tw-text-center">                      ← 候选外壳（父节点是 MAIN）
+ *       <p class="mod-h2 tw-max-w-lg tw-mx-auto tw-mb-4 sm:tw-mb-8">Let's unlock your game's community potential</p>
+ *       <p class="mod-text-p-h6 tw-mb-4 sm:tw-mb-8">Want to know more about what we can do for your game or a demo?</p>
+ *       <div class="tw-flex …">
+ *         <button …><span class="tw-transform …">Get started</span></button>
+ *         <a class="… mod-btn mod-btn-secondary …" href="/contact">Chat to our team</a>
+ *       </div>
+ *     </div>
+ * 只看类名不够：首屏 hero 也是 <div class="mod-homepage-width tw-relative …">（另一段，内含
+ * 同文案的 Get started / Chat to our team），nav 与页脚里的 Contact 是站点正常联系入口。
+ * 因此这里走 guarded 规则，选择器只负责定位候选外壳，是否真隐藏由 modioHomeCtaBlock 逐条判定：
+ *   ① 组件结构：MAIN 的直接子 + p.mod-h2 与 p.mod-text-p-h6 两段子标题 + 一个真实 button；
+ *   ② 文案：块内有实测的 demo 问句；
+ *   ③ 落点：块内有指向 mod.io 站内 /contact、文字为 Chat to our team 的 CTA。
+ * 三项同时成立才隐藏整块；关闭开关时只移除标记属性与样式表，块内节点一个都不删。
+ * 页面其它区域（首屏、游戏卡、Cookie 选择、导航/页脚联系入口）都不匹配，也不会被标记。
+ * 判定要能扛住本脚本自己的汉化：CTA 文字被翻成「联系我们团队」后仍需命中，
+ * 因此标签按中英双态比对（`Chat to our team` / 汉化后的固定译法），href 与结构不受汉化影响。 */
+const MODIO_HOME_CTA_SELECTOR = 'div.mod-homepage-width.tw-text-center';
+/* CTA 标签中英双态：英文原文 + 本站词库里 Chat to our team 的固定译法。
+ * 汉化开启后（cleanupBoot 先跑，翻译后观察器还会重判）CTA 文字可能已经是中文，
+ * 只认英文会让「关闭再打开」时判定失败。 */
+const MODIO_HOME_CTA_LABELS = ['chat to our team', '联系我们团队'];
+
+function modioDirectChild(el, tag, cls) {
+    if (!el || !el.children) return false;
+    for (const child of el.children) {
+        if (child.tagName !== tag) continue;
+        if (!cls || (child.classList && child.classList.contains(cls))) return true;
+    }
+    return false;
+}
+
+function modioHomeCtaBlock(el) {
+    if (!el || el.tagName !== 'DIV' || !el.classList) return false;
+    if (!el.classList.contains('mod-homepage-width') || !el.classList.contains('tw-text-center')) return false;
+    if (!el.parentElement || el.parentElement.tagName !== 'MAIN') return false;
+    /* ① 组件结构：大标题 + 副标题两段，且带真实按钮控件 */
+    if (!modioDirectChild(el, 'P', 'mod-h2')) return false;
+    if (!modioDirectChild(el, 'P', 'mod-text-p-h6')) return false;
+    let hasButton = false;
+    try { hasButton = !!el.querySelector('button'); } catch (e) { hasButton = false; }
+    if (!hasButton) return false;
+    /* ② 文案：整块文本里必须有实测的 demo 问句 */
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!/Want to know more about what we can do for your game or a demo\?/.test(text)) return false;
+    /* ③ 落点：块内的 CTA 必须指向 mod.io 站内 /contact，文案与实测一致 */
+    let links = [];
+    try { links = el.querySelectorAll('a[href]'); } catch (e) { return false; }
+    for (const a of links) {
+        const label = (a.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (MODIO_HOME_CTA_LABELS.indexOf(label) === -1) continue;
+        let u = null;
+        try { u = new URL(a.getAttribute('href'), location.href); } catch (e) { u = null; }
+        if (!u || !/(^|\.)mod\.io$/i.test(u.hostname)) continue;
+        if (u.pathname.replace(/\/+$/, '') !== '/contact') continue;
+        return true;
+    }
+    return false;
+}
+
 const CLEANUP_RULES = {
     nexus: {
         ads: NX_AD_SELECTORS.concat(NX_PROMO_SELECTORS, NX_PROMO_CTA_SELECTORS),
@@ -4565,6 +5280,13 @@ const CLEANUP_RULES = {
         banners: [],
     },
     thunderstore: { ads: TS_AD_SELECTORS.concat(TS_PROMO_SELECTORS), guarded: [], banners: [] },
+    modio: {
+        /* 未观测到第三方广告网络单元，因此不写任何宽泛选择器；只有一条 guarded 的站方推广块，
+         * 判定全部在 modioHomeCtaBlock 里（结构 + 文案 + 落点三重标识）。 */
+        ads: [],
+        guarded: [{ selector: MODIO_HOME_CTA_SELECTOR, require: modioHomeCtaBlock, why: 'homepage-cta' }],
+        banners: [],
+    },
 };
 
 /* 样式表内容：每个选择器单独一条，便于在测试里逐条核对；
@@ -5460,7 +6182,11 @@ function watchUrl() {
     // 站点匹配独立于汉化开关：关掉汉化后，广告净化与检测兼容仍按各自开关工作
     State.site = detectSite();
     State.page = State.site ? currentPage(State.site) : null;
-    if (State.site) {
+    /* 非 HTML 文档判定放在最前面：@match 覆盖到整个一方域名后，JSON 接口 / 下载流 / 静态资源
+     * 既不能跑汉化，也不能跑广告净化或检测兼容（那两个模块只对已取证的两个站点有效）。
+     * 判定口径：站点声明 skipPages 命中，或 document.contentType 不是 HTML/XML。 */
+    const skipPage = !!State.site && (siteSkipPage(State.site, State.page) || !documentIsHtml());
+    if (State.site && !skipPage) {
         cleanupBoot(State.site);
         /* 真实手选偏好先于默认 All 判定：命中就恢复并标记手选，默认模块不会再改写 */
         communityPrefsBoot();

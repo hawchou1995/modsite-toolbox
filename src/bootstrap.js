@@ -235,7 +235,11 @@ function watchUrl() {
     // 站点匹配独立于汉化开关：关掉汉化后，广告净化与检测兼容仍按各自开关工作
     State.site = detectSite();
     State.page = State.site ? currentPage(State.site) : null;
-    if (State.site) {
+    /* 非 HTML 文档判定放在最前面：@match 覆盖到整个一方域名后，JSON 接口 / 下载流 / 静态资源
+     * 既不能跑汉化，也不能跑广告净化或检测兼容（那两个模块只对已取证的两个站点有效）。
+     * 判定口径：站点声明 skipPages 命中，或 document.contentType 不是 HTML/XML。 */
+    const skipPage = !!State.site && (siteSkipPage(State.site, State.page) || !documentIsHtml());
+    if (State.site && !skipPage) {
         cleanupBoot(State.site);
         /* 真实手选偏好先于默认 All 判定：命中就恢复并标记手选，默认模块不会再改写 */
         communityPrefsBoot();

@@ -37,10 +37,10 @@ function test(name, fn) {
 
 function auditLocals() {
     const ctx = vm.createContext({ console });
-    for (const rel of ['src/locals/_registry.js', 'src/locals/thunderstore.js', 'src/locals/nexus.js']) {
+    for (const rel of ['src/locals/_registry.js', 'src/locals/thunderstore.js', 'src/locals/nexus.js', 'src/locals/modio.js']) {
         vm.runInContext(readFileSync(join(ROOT, rel), 'utf8'), ctx, { filename: rel });
     }
-    return vm.runInContext('SITES.map(s => ({ id: s.id, dict: s.dict, patterns: s.patterns || [], ignore: s.ignore || "", scoped: s.scoped || [] }))', ctx);
+    return vm.runInContext('SITES.map(s => ({ id: s.id, dict: s.dict, patterns: s.patterns || [], ignore: s.ignore || "", scoped: s.scoped || [], hosts: s.hosts || [], skipPages: s.skipPages || [], alias: s.alias || {} }))', ctx);
 }
 
 const sites = auditLocals();
@@ -81,9 +81,9 @@ function buildTree(doc, spec) {
 /* ---------------------------------------------------------------- 3. 测试 */
 
 console.log('\n[词条库]');
-test('两站点均已注册且带正则组', () => {
+test('三站点均已注册且带正则组', () => {
     const ids = sites.map(s => s.id);
-    assert.strictEqual(sites.map(s => s.id).join(','), 'thunderstore,nexus');
+    assert.strictEqual(sites.map(s => s.id).join(','), 'thunderstore,nexus,modio');
     assert.ok(sites.every(s => s.patterns.length > 0));
 });
 test('Thunderstore 动态长文本正则均完整锚定', () => {
@@ -346,6 +346,87 @@ test('Cookiebot 弹窗整棵子树跳过', () => {
     mount(doc.body, wrap, doc);
     api.rescan();
     assert.strictEqual(wrap.textContent, 'Accept all');
+});
+
+console.log('\n[元数据与作用域]');
+test('@match 清单是显式维护的完整集合（不随站点新增自动放宽）', () => {
+    const header = readFileSync(DIST, 'utf8').split('// ==/UserScript==')[0];
+    const matches = (header.match(/^\/\/ @match\s+(\S+)$/gm) || []).map(l => l.replace(/^\/\/ @match\s+/, ''));
+    assert.deepStrictEqual(matches, [
+        'https://thunderstore.io/*',
+        'https://www.nexusmods.com/*',
+        'https://nexusmods.com/*',
+        'https://users.nexusmods.com/*',
+        'https://forums.nexusmods.com/*',
+        'https://help.nexusmods.com/*',
+        'https://wiki.nexusmods.com/*',
+        'https://api-docs.nexusmods.com/*',
+        'https://next.nexusmods.com/*',
+        'https://mod.io/*',
+        'https://docs.mod.io/*',
+    ], '不在白名单里的 @match 会让一方域名外的页面也被注入');
+});
+test('元数据 reachability：每个站点声明的 hosts 与 @match 双向一致', () => {
+    const header = readFileSync(DIST, 'utf8').split('// ==/UserScript==')[0];
+    const matched = new Set((header.match(/^\/\/ @match\s+https:\/\/([^/]+)\/\*$/gm) || [])
+        .map(l => l.replace(/^\/\/ @match\s+https:\/\//, '').replace(/\/\*$/, '')));
+    const declared = new Set();
+    for (const site of sites) {
+        assert.ok(site.hosts.length > 0, site.id + ' 未声明 hosts，元数据可达性无法核对');
+        for (const host of site.hosts) {
+            assert.ok(matched.has(host), site.id + ' 声明的 ' + host + ' 没有对应 @match');
+            declared.add(host);
+        }
+    }
+    for (const host of matched) {
+        assert.ok(declared.has(host), '@match 主机 ' + host + ' 不属于任何站点的 hosts 声明');
+    }
+});
+test('mod.io 页型判定：主站/docs/非 HTML 各自归类，skipPages 覆盖 asset', () => {
+    const modio = sites.find(s => s.id === 'modio');
+    assert.ok(modio, 'mod.io 未注册');
+    assert.strictEqual(modio.skipPages.join(','), 'asset');
+    const ctx = vm.createContext({ console });
+    for (const rel of ['src/locals/_registry.js', 'src/locals/thunderstore.js', 'src/locals/nexus.js', 'src/locals/modio.js']) {
+        vm.runInContext(readFileSync(join(ROOT, rel), 'utf8'), ctx, { filename: rel });
+    }
+    const detect = vm.runInContext('SITES.find(s => s.id === "modio").detect', ctx);
+    const cases = [
+        ['/', 'mod.io', 'home'],
+        ['/g', 'mod.io', 'games'],
+        ['/g/drg', 'mod.io', 'game'],
+        ['/g/drg/m/cosmetic-restriction-remover', 'mod.io', 'mod'],
+        ['/g/drg/collections', 'mod.io', 'collection'],
+        ['/api/games/drg/mods', 'mod.io', 'asset'],
+        ['/static/js/index.8b182f6d01.js', 'mod.io', 'asset'],
+        ['/download/12345.zip', 'mod.io', 'asset'],
+        ['/', 'docs.mod.io', 'docs'],
+        ['/api/rest-api/overview', 'docs.mod.io', 'docs'],
+        ['/assets/js/main.js', 'docs.mod.io', 'asset'],
+        ['/search-index/docusaurus.json', 'docs.mod.io', 'asset'],
+        ['/', 'www.nexusmods.com', 'home'],
+        ['/api/files/1/download', 'next.nexusmods.com', 'asset'],
+        ['/upload', 'next.nexusmods.com', 'global'],
+    ];
+    for (const [path, host, expected] of cases) {
+        assert.strictEqual(detect(path, host), expected, host + path + ' 页型判定错误');
+    }
+});
+test('广告净化：mod.io 只加一条 guarded 的站方 CTA 规则；检测兼容仍不扩到 mod.io', () => {
+    const cleanup = readFileSync(join(ROOT, 'src', 'cleanup.js'), 'utf8');
+    /* 检测兼容沿的是站点自己的检测 writer，mod.io 没有已取证 writer：作用域必须保持两站 */
+    assert.ok(cleanup.includes("return id === 'nexus' || id === 'thunderstore';"),
+        'cleanupSiteAllowed 白名单被改动，检测兼容的作用域必须保持两站');
+    /* mod.io 的规则只能是 guarded：选择器锁定实机结构，ads 列表必须为空（禁用宽泛全站选择器） */
+    assert.ok(cleanup.includes("const MODIO_HOME_CTA_SELECTOR = 'div.mod-homepage-width.tw-text-center';"),
+        'mod.io CTA 规则的选择器必须锁定实机结构');
+    assert.ok(/modio:\s*\{[\s\S]{0,500}?ads:\s*\[\]/.test(cleanup),
+        'mod.io 规则不能有宽泛广告选择器（ads 必须为空数组）');
+    assert.ok(/function modioHomeCtaBlock\s*\(/.test(cleanup), '缺少 mod.io CTA 的逐条判定函数');
+    assert.ok(/guarded:\s*\[\{[^}]*require:\s*modioHomeCtaBlock[^}]*\}\]/.test(cleanup),
+        'mod.io 规则必须走 guarded（结构 + 文案 + 落点逐条判定）');
+    assert.ok(cleanup.includes("const MODIO_HOME_CTA_LABELS = ['chat to our team', '联系我们团队'];"),
+        'CTA 标签必须中英双态，否则汉化开启后判定会失效');
 });
 
 console.log('\n[开关]');
