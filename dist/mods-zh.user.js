@@ -2,7 +2,7 @@
 // @name         模组站工具箱
 // @name:en      Mod Site Toolbox
 // @namespace    https://github.com/hawchou1995/mods-zh
-// @version      1.0.9
+// @version      1.0.10
 // @description  中文化 Thunderstore 与 Nexus Mods 的界面元素：导航、按钮、筛选器、分类、语言、排序、下载区、面包屑、相对时间与日期。含可独立开关的广告净化与广告拦截检测兼容（不伪造 Premium、不改下载地址）。不翻译模组名称、作者、描述与评论。问题反馈：https://qingju.me/
 // @description:en  Localize Thunderstore and Nexus Mods UI into Simplified Chinese. Includes separately switchable ad cleanup and adblock-detection compatibility (no fake Premium, no download URL changes, no speed promise). Mod names, authors and descriptions stay untranslated. Feedback: https://qingju.me/
 // @author       hawchou1995
@@ -28,7 +28,7 @@
 (function () {
     'use strict';
 
-    const VERSION = "1.0.9";
+    const VERSION = "1.0.10";
 
 /* =============================================================================
  * _registry.js —— 站点注册表
@@ -2050,6 +2050,8 @@ const CONFIG = {
     SKIP_TAGS: ['SCRIPT', 'STYLE', 'NOSCRIPT', 'CODE', 'PRE', 'KBD',
         'TEXTAREA', 'SVG', 'CANVAS', 'TEMPLATE', 'IFRAME'],
     DEBOUNCE: 80,
+    // 依赖「父容器完整文本」才能判定的条目：文本/属性就地改写时按最近的上下文容器补一次
+    CONTEXT_SELECTOR: '.package-count, .result-count, .tabs-item, .page-header__heading',
     CJK: /[\u4e00-\u9fff\u3040-\u30ff]/,
 };
 
@@ -2071,6 +2073,7 @@ const State = {
     enabled: true,
     writing: false,
     stats: { nodes: 0, attrs: 0 },
+    bodyScanned: false,          // 解析期已整棵扫过 body：DOMContentLoaded 兜底不再重复扫描
 };
 
 /* ------------------------------------------------------------------ 词条装配 */
@@ -2519,13 +2522,25 @@ function translateHeaderNamePrefix(root) {
 
 /* 统计文案常由数字节点和 React 注释拆开的文本组成。
  * 只在完整计数容器匹配时翻译分隔词，保留数字及其 DOM 结构。 */
+/* 增量翻译的候选集合：root 自身 + 子孙元素。
+ * scanRoot 的 querySelectorAll 不含 root 自己，而动态插入的节点往往就是「容器/控件本身」
+ * （p.package-count 的一个计数节点、带 aria-label 的按钮），漏掉 root 会永远翻不到。 */
+function elementDescendants(root) {
+    const out = [];
+    if (root && root.nodeType === 1) out.push(root);
+    if (root && root.querySelectorAll) {
+        for (const el of root.querySelectorAll('*')) out.push(el);
+    }
+    return out;
+}
+
 function translateSplitResultCounter(root) {
     if (!root || !root.querySelectorAll) return;
     // 区间形态 1-20 of 868 results；末页 / 仅一条时不带区间：1 of 1 result、21 of 21 results
     const resultRe = /^[\d,]+(?:\s*-\s*[\d,]+)? of [\d,]+ results?$/i;
     const doc = root.ownerDocument || root;
 
-    for (const el of root.querySelectorAll('*')) {
+    for (const el of elementDescendants(root)) {
         if (isIgnored(el) || !resultRe.test(normalize(el.textContent || ''))) continue;
         let nestedMatch = false;
         for (const child of el.children) {
@@ -2577,7 +2592,7 @@ function translateSplitPackageListingSummary(root) {
     const summaryRe = /^(?:The package is listed in|软件包已发布到)\s+[\d,]+\s+(?:communities|community|个社区)\s*[:：]\s*$/i;
     const doc = root.ownerDocument || root;
 
-    for (const el of root.querySelectorAll('*')) {
+    for (const el of elementDescendants(root)) {
         if (isIgnored(el) || !summaryRe.test(normalize(el.textContent || ''))) continue;
         let nestedMatch = false;
         for (const child of el.children) {
@@ -2613,7 +2628,7 @@ function translateSplitRequiredCounter(root) {
     const requiredRe = /^(?:Required|必需依赖)\s*\(\s*[\d,]+\s*\)$/i;
     const doc = root.ownerDocument || root;
 
-    for (const el of root.querySelectorAll('*')) {
+    for (const el of elementDescendants(root)) {
         if (isIgnored(el) || !requiredRe.test(normalize(el.textContent || ''))) continue;
         let nestedMatch = false;
         for (const child of el.children) {
@@ -2672,6 +2687,8 @@ function scanRoot(root) {
         batch.push(n);
         n = walker.nextNode();
     }
+    /* 动态插入的节点可能自己就带 placeholder / title / aria-label：querySelectorAll 不含 root 自身 */
+    if (root.nodeType === 1 && !isIgnored(root)) translateAttributes(root);
     translateHeaderNamePrefix(root);
     for (const node of batch) translateTextNode(node);
     translateSplitResultCounter(root);
@@ -2697,23 +2714,95 @@ function schedule() {
     }, CONFIG.DEBOUNCE);
 }
 
+/* Incremental translation for freshly parsed/inserted nodes.
+ * This is what makes the first paint already Chinese: no DOMContentLoaded wait, no 80ms debounce.
+ * Cost is proportional to the changed subtree; translation is idempotent, so React hydration
+ * writing English back simply gets translated again on the next batch (no self-feeding loop). */
+function translateSubtree(node) {
+    if (!node) return;
+    if (node.nodeType === 3) { translateTextNode(node); return; }
+    if (node.nodeType !== 1) return;
+    if (isIgnored(node)) return;
+    scanRoot(node);
+    /* Whole body already scanned: the DOMContentLoaded fallback can skip the full pass. */
+    try {
+        if (document.body && (node === document.body || node.contains(document.body))) State.bodyScanned = true;
+    } catch (e) { /* cross-document node */ }
+}
+
+/* Context containers: these entries need the full parent text to decide
+ * (split result counter / required counter / listing summary / page-header author prefix). */
+function translateContext(el) {
+    if (!el || el.nodeType !== 1 || isIgnored(el)) return;
+    translateSplitResultCounter(el);
+    translateSplitRequiredCounter(el);
+    translateSplitPackageListingSummary(el);
+    translateHeaderNamePrefix(el);
+}
+
 function startObserver() {
-    if (State.observer || !document.body) return;
+    if (State.observer) return;
     State.observer = new MutationObserver((records) => {
-        if (State.writing) return;
+        if (!State.enabled) return;
+        const nodes = [];
+        const attrs = [];
         for (const r of records) {
-            if (r.type === 'characterData') { schedule(); return; }
-            if (r.type === 'attributes') { schedule(); return; }
-            if (r.addedNodes && r.addedNodes.length) { schedule(); return; }
+            if (r.type === 'characterData') { nodes.push(r.target); continue; }
+            if (r.type === 'attributes') { attrs.push(r.target); continue; }
+            if (r.addedNodes && r.addedNodes.length) {
+                for (const n of r.addedNodes) nodes.push(n);
+            }
         }
+        if (!nodes.length && !attrs.length) return;
+        /* Same batch containing an ancestor (e.g. body plus its children): scan the ancestor once. */
+        const inBatch = new Set(nodes);
+        for (const n of nodes) {
+            let skip = false;
+            let up = n.parentNode;
+            while (up) {
+                if (inBatch.has(up)) { skip = true; break; }
+                up = up.parentNode;
+            }
+            if (!skip) translateSubtree(n);
+        }
+        /* In-place rewrites inside an existing container: top up the nearest context container. */
+        for (const n of nodes) {
+            const host = n.nodeType === 1 ? n : n.parentElement;
+            let ctx = null;
+            try { ctx = host && host.closest ? host.closest(CONFIG.CONTEXT_SELECTOR) : null; } catch (e) { ctx = null; }
+            if (ctx) translateContext(ctx);
+        }
+        for (const el of attrs) {
+            if (!el || el.nodeType !== 1 || isIgnored(el)) continue;
+            translateAttributes(el);
+        }
+        /* Very large batches (whole-tree swaps) get one debounced full pass as a safety net. */
+        if (nodes.length > 240) schedule();
     });
-    State.observer.observe(document.body, {
-        childList: true,
-        subtree: true,
-        characterData: true,
-        attributes: true,
-        attributeFilter: CONFIG.ATTRS,
-    });
+    try {
+        // document level: at document-start body does not exist yet, but html/head/body insertions are seen
+        State.observer.observe(document, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+            attributes: true,
+            attributeFilter: CONFIG.ATTRS,
+        });
+    } catch (e) {
+        /* Old engines cannot observe Document: fall back to body + debounce (previous behaviour). */
+        State.observer = null;
+        if (!document.body) return;
+        State.observer = new MutationObserver((records) => {
+            if (State.enabled && records.length) schedule();
+        });
+        State.observer.observe(document.body, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+            attributes: true,
+            attributeFilter: CONFIG.ATTRS,
+        });
+    }
 }
 
 function stopObserver() {
@@ -2792,13 +2881,17 @@ function boot() {
     State.page = currentPage(State.site);
     buildDict(State.site, State.page);
 
+    /* Start during parsing: document-level observer + in-place translation of new nodes
+     * (no DOMContentLoaded wait, no 80ms debounce). At document-start body may not exist yet. */
+    startObserver();
     if (document.body) {
         if (State.enabled) scanRoot(document.body);
-        startObserver();
     } else {
+        // Safety net: one full pass when parsing finishes (already translated nodes are idempotent).
         document.addEventListener('DOMContentLoaded', () => {
-            if (State.enabled) scanRoot(document.body);
-            startObserver();
+            if (!State.enabled || !document.body) return;
+            if (State.bodyScanned) return;        // parsing already scanned the whole body
+            scanRoot(document.body);
         }, { once: true });
     }
     return true;
@@ -2818,44 +2911,632 @@ const API = {
 };
 
 /* =============================================================================
+ * community-prefs.js —— 社区主页真实筛选偏好的跨文档记忆（与视觉 guard 分离）
+ *
+ * 目标：用户在 **社区主页 /c/<社区>/** 上真实选择过分区（单选 `section`）或分类
+ * （多选 `includedCategories` / `excludedCategories`）之后，同一标签页里以「裸主页」
+ * 再次进入（详情 → 裸主页的整页新文档、详情 → 主页的 SPA 返回）时恢复这次真实选择。
+ *
+ * 记录的是**状态**而不是「URL 变了」：
+ *   mode: 'all'   默认 All（没有选具体分区；分类可以同时存在）
+ *         'first' 手选回第一档（站方因此删掉了 section 参数）
+ *         'uuid'  具体分区
+ *   include[] / exclude[] 分类（保持原顺序与重复项）
+ * 规则：
+ *   · 「All + 分类」是合法状态：选 All 不会清掉仍在 URL 里的分类。
+ *   · 「第一档 + 无分类/有分类」也是合法状态：从 All 手选第一档不会被当成「清空」。
+ *   · 只有「All 且没有任何分类」，或用户从未真实筛选过，才等于默认（不保存 / 删除）。
+ *   · 只有真实分区单选 / 分类控件上的 click / 选择类键盘才算手选；普通点击、显式分享链接
+ *     不会变成长期手选（显式链接只是「这次按链接来」）。
+ *   · 恢复只作用于社区主页；离开主页（如作者页）时立即解除为了主页而注入的「已手选」抑制，
+ *     不会把同社区作者页永久锁在默认 All 之外。
+ *   · 「活动手选」按具体页面归属：默认模块的手选记忆按社区分键（主页与同社区作者页共用），
+ *     这里额外记住这条手选是在哪个具体页面（主页 / 某个作者页）上做的，路由切到别的具体页面
+ *     时先收回它 —— 作者页 / 另一个作者页因此回到独立默认 All，主页偏好仍按存储恢复。
+ *   · 恢复只重写 section / includedCategories / excludedCategories，其它参数与 hash 原样保留。
+ *   · 存储按标签页（sessionStorage）+ 社区分键，条数与 TTL 有上限；跨社区不串。
+ * ========================================================================== */
+
+const PREF_PREFIX = 'modsZh.pref.';
+const PREF_INDEX = 'modsZh.prefIndex';
+const PREF_MAX = 8;
+const PREF_TTL_MS = 6 * 60 * 60 * 1000;   // 6 小时
+const PREF_KEY_SECTION = 'section';
+const PREF_KEY_INCLUDE = 'includedcategories';
+const PREF_KEY_EXCLUDE = 'excludedcategories';
+const PREF_SUMMARY_TEXT = /^(?:sections|分区)$/i;
+
+const CommunityPrefsState = {
+    /** @type {{slug:string, kind:'section'|'category', at:number}|null} 最近一次真实筛选交互 */
+    pending: null,
+    /** @type {{slug:string, value:string}|null} 我们为了主页而注入的「已手选」抑制 */
+    suppressed: null,
+    restored: '',         // 最近一次恢复的目标 URL（诊断）
+    status: { prefs: 'idle', reason: '', target: '' },
+};
+
+/** 活动手选的具体页面归属：slug -> { path, value }。默认模块的手选 map 按社区分键，
+ *  主页与同社区作者页共用一条，所以这里额外记住它是在哪个具体页面上做出来的。 */
+const PrefScope = { marks: new Map() };
+
+function prefStatus(prefs, reason, target) {
+    CommunityPrefsState.status = { prefs, reason: reason || '', target: target || '' };
+    return CommunityPrefsState.status;
+}
+
+/* ---------------------------------------------------------------- 存储 */
+
+/** 存储区：优先 sessionStorage（本身就是按标签页）；测试可用 window.__MODS_ZH_PREFS_STORE__ 注入 */
+function prefArea() {
+    try {
+        const injected = typeof window !== 'undefined' ? window.__MODS_ZH_PREFS_STORE__ : null;
+        if (injected && typeof injected.getItem === 'function' && typeof injected.setItem === 'function') return injected;
+    } catch (e) { /* ignore */ }
+    try {
+        const s = window.sessionStorage;
+        if (!s) return null;
+        const probe = '__modszh_pref_probe__';
+        s.setItem(probe, '1');
+        s.removeItem(probe);
+        return s;
+    } catch (e) { return null; }
+}
+
+function prefReadJson(key, fallback) {
+    const area = prefArea();
+    if (!area) return fallback;
+    try {
+        const raw = area.getItem(key);
+        if (!raw) return fallback;
+        const v = JSON.parse(raw);
+        return v === null || v === undefined ? fallback : v;
+    } catch (e) { return fallback; }
+}
+
+function prefWriteJson(key, value) {
+    const area = prefArea();
+    if (!area) return;
+    try {
+        if (value === null || value === undefined) area.removeItem(key);
+        else area.setItem(key, JSON.stringify(value));
+    } catch (e) { /* 配额/隐私模式 */ }
+}
+
+function prefIndexRead() {
+    const list = prefReadJson(PREF_INDEX, []);
+    return Array.isArray(list) ? list.filter((x) => typeof x === 'string' && x) : [];
+}
+
+function prefIndexTouch(slug) {
+    const list = prefIndexRead().filter((x) => x !== slug);
+    list.push(slug);
+    while (list.length > PREF_MAX) prefWriteJson(PREF_PREFIX + list.shift(), null);
+    prefWriteJson(PREF_INDEX, list);
+}
+
+function prefIndexDrop(slug) {
+    prefWriteJson(PREF_INDEX, prefIndexRead().filter((x) => x !== slug));
+}
+
+/** 读取并归一化：兼容旧格式 { s, i, e }（s='' 视为第一档，s 为 uuid 视为具体分区） */
+function prefRead(slug) {
+    if (!slug) return null;
+    const v = prefReadJson(PREF_PREFIX + slug, null);
+    if (!v || typeof v !== 'object') return null;
+    const at = Number(v.t || 0);
+    if (!(Date.now() - at <= PREF_TTL_MS)) { prefClear(slug); return null; }
+    const include = Array.isArray(v.i) ? v.i.map(String) : [];
+    const exclude = Array.isArray(v.e) ? v.e.map(String) : [];
+    let mode = '';
+    let value = '';
+    if (v.m === 'all' || v.m === 'first' || v.m === 'uuid') {
+        mode = v.m;
+        value = v.m === 'uuid' ? String(v.s || '') : '';
+    } else if (Object.prototype.hasOwnProperty.call(v, 's')) {
+        if (v.s) { mode = 'uuid'; value = String(v.s); }
+        else mode = 'first';
+    }
+    if (!mode) return null;
+    if (mode === 'uuid' && !value) return null;
+    return { mode, value, include, exclude, at };
+}
+
+/**
+ * 保存状态。空状态（All 且没有任何分类）等于默认 → 删除。
+ * @param {{mode:'all'|'first'|'uuid', value?:string, include?:string[], exclude?:string[]}} state
+ */
+function prefSaveState(slug, state) {
+    if (!slug || !state) return;
+    const include = (state.include || []).map(String);
+    const exclude = (state.exclude || []).map(String);
+    const mode = state.mode;
+    if (mode === 'all' && !include.length && !exclude.length) return prefClear(slug);
+    if (mode === 'uuid' && !state.value) return prefClear(slug);
+    prefWriteJson(PREF_PREFIX + slug, {
+        m: mode,
+        s: mode === 'uuid' ? String(state.value) : '',
+        i: include,
+        e: exclude,
+        t: Date.now(),
+    });
+    prefIndexTouch(slug);
+}
+
+function prefClear(slug) {
+    if (!slug) return;
+    prefWriteJson(PREF_PREFIX + slug, null);
+    prefIndexDrop(slug);
+}
+
+/* ---------------------------------------------------------------- URL */
+
+/** 社区主页 slug：只有 /c/<社区>/ 算主页（作者页 /c/<社区>/p/<作者>/ 不算） */
+function prefHomeSlug(pathname) {
+    const m = /^\/c\/([^/]+)\/?$/.exec(typeof pathname === 'string' ? pathname : '');
+    return m ? m[1] : '';
+}
+
+/** 社区 slug（/c/<slug>/ 或 /c/<slug>/p/<作者>/）：活动手选的作用域 */
+function prefCommunitySlug(pathname) {
+    const m = /^\/c\/([^/]+)/.exec(typeof pathname === 'string' ? pathname : '');
+    return m ? m[1] : '';
+}
+
+/** 解析查询串：section（null=没有），include[] / exclude[]（保持原顺序与重复项） */
+function prefParse(search) {
+    let s = typeof search === 'string' ? search : '';
+    if (s.charAt(0) === '?') s = s.slice(1);
+    const out = { section: null, include: [], exclude: [], hasFilter: false };
+    if (!s) return out;
+    for (const part of s.split('&')) {
+        if (!part) continue;
+        const eq = part.indexOf('=');
+        const rawKey = (eq === -1 ? part : part.slice(0, eq)).replace(/\+/g, ' ');
+        const rawVal = eq === -1 ? '' : part.slice(eq + 1).replace(/\+/g, ' ');
+        let key = rawKey;
+        let val = rawVal;
+        try { key = decodeURIComponent(rawKey); } catch (e) { key = rawKey; }
+        try { val = decodeURIComponent(rawVal); } catch (e) { val = rawVal; }
+        const lower = key.toLowerCase();
+        if (lower === PREF_KEY_SECTION) { if (out.section === null) out.section = val; continue; }
+        if (lower === PREF_KEY_INCLUDE) { out.include.push(val); continue; }
+        if (lower === PREF_KEY_EXCLUDE) { out.exclude.push(val); continue; }
+    }
+    out.hasFilter = out.section !== null || out.include.length > 0 || out.exclude.length > 0;
+    return out;
+}
+
+/** 恢复目标：只重写 section / includedCategories / excludedCategories，其它参数与 hash 原样保留 */
+function prefBuildUrl(sectionValue, include, exclude) {
+    const keep = [];
+    const raw = location.search || '';
+    if (raw && raw !== '?') {
+        for (const part of raw.slice(1).split('&')) {
+            if (!part) continue;
+            const rawKey = (part.split('=')[0] || '').replace(/\+/g, ' ');
+            let key = rawKey;
+            try { key = decodeURIComponent(rawKey); } catch (e) { key = rawKey; }
+            const lower = key.toLowerCase();
+            if (lower === PREF_KEY_SECTION || lower === PREF_KEY_INCLUDE || lower === PREF_KEY_EXCLUDE) continue;
+            keep.push(part);                                   // 无关参数原样保留（含原始编码）
+        }
+    }
+    if (sectionValue) keep.push('section=' + encodeURIComponent(sectionValue));
+    for (const v of include || []) keep.push('includedCategories=' + encodeURIComponent(v));
+    for (const v of exclude || []) keep.push('excludedCategories=' + encodeURIComponent(v));
+    if (!keep.length) return '';
+    return location.pathname + '?' + keep.join('&') + (location.hash || '');
+}
+
+/* ---------------------------------------------------------------- 真实选择 */
+
+/** 分区单选组：<details> 的 <summary> 是 Sections（或已被脚本译成 分区） */
+function prefIsSectionGroup(group) {
+    try {
+        const details = group.closest ? group.closest('details') : null;
+        if (!details) return false;
+        const summary = details.querySelector('summary');
+        if (!summary) return false;
+        return PREF_SUMMARY_TEXT.test(String(summary.textContent || '').replace(/\s+/g, ' ').trim());
+    } catch (e) { return false; }
+}
+
+/** 当前真正选中的分区值（读控件本身，而不是猜 URL）：'all' | uuid | null */
+function prefDomSection() {
+    let groups = [];
+    try { groups = document.querySelectorAll('[role="radiogroup"]'); } catch (e) { return null; }
+    for (const group of groups) {
+        if (!prefIsSectionGroup(group)) continue;
+        let el = null;
+        try { el = group.querySelector('button[role="radio"][aria-checked="true"]'); } catch (e) { el = null; }
+        if (!el) { try { el = group.querySelector('input[type="radio"][checked]'); } catch (e) { el = null; } }
+        if (!el) continue;
+        return String(el.getAttribute('value') || '');
+    }
+    return null;
+}
+
+/** 事件目标落在哪个分区选项上（点击 label 文本时回溯到同 label 的 input） */
+function prefOptionValue(target) {
+    let el = null;
+    try { el = target.closest ? target.closest('button[role="radio"], input[type="radio"]') : null; } catch (e) { el = null; }
+    if (el) return String(el.getAttribute('value') || '');
+    let label = null;
+    try { label = target.closest ? target.closest('label') : null; } catch (e) { label = null; }
+    if (label) {
+        try {
+            const inner = label.querySelector('button[role="radio"], input[type="radio"]');
+            if (inner) return String(inner.getAttribute('value') || '');
+        } catch (e) { /* ignore */ }
+    }
+    return '';
+}
+
+/**
+ * 一次交互 → 状态。分区交互以**控件当前选中值**为准（点击瞬间的 URL 还是旧值）；
+ * 分类交互只更新分类，不动分区模式。
+ */
+function prefStateFrom(pending, parsed) {
+    const include = parsed.include;
+    const exclude = parsed.exclude;
+    const domSection = prefDomSection();
+
+    if (pending.kind === 'section') {
+        const picked = pending.value;
+        if (picked === 'all') return { mode: 'all', include, exclude };
+        if (picked) return { mode: 'uuid', value: picked, include, exclude };
+        /* 键盘选择：读不到点击值 → 用控件当前选中值 */
+        if (domSection === 'all') return { mode: 'all', include, exclude };
+        if (domSection) return { mode: 'uuid', value: domSection, include, exclude };
+        /* 站方把 section 参数删掉了（手选第一档） */
+        if (parsed.section === null) return { mode: 'first', include, exclude };
+        if (parsed.section && parsed.section !== 'all') return { mode: 'uuid', value: parsed.section, include, exclude };
+        return { mode: 'all', include, exclude };
+    }
+
+    /* 分类交互：分区模式沿用当前真实状态（DOM 优先，其次 URL） */
+    if (domSection === 'all') return { mode: 'all', include, exclude };
+    if (domSection) return { mode: 'uuid', value: domSection, include, exclude };
+    if (parsed.section === null) {
+        /* 没有 section 参数且读不到控件：沿用此前的模式，没有就按第一档（站方默认） */
+        const prev = prefRead(pending.slug);
+        if (prev) return { mode: prev.mode, value: prev.value, include, exclude };
+        return { mode: 'first', include, exclude };
+    }
+    if (parsed.section === 'all') return { mode: 'all', include, exclude };
+    return { mode: 'uuid', value: parsed.section, include, exclude };
+}
+
+/* ---------------------------------------------------------------- 与默认模块的抑制 */
+
+/**
+ * 为「主页恢复」临时把该社区标记为已手选，避免默认模块在本文件里补 All。
+ * 只在当前值本来就是「没有手选」时接管；离开主页或文档结束会还原（见 prefReleaseManual）。
+ */
+function prefMarkManual(slug, value) {
+    if (!slug) return;
+    const val = value === null || value === undefined ? '' : String(value);
+    if (CommunityPrefsState.suppressed && CommunityPrefsState.suppressed.slug === slug
+        && CommunityPrefsState.suppressed.value === val) return;
+    prefReleaseManual();
+    let prev = null;
+    try { prev = (typeof sectionManualGet === 'function') ? sectionManualGet(slug) : null; } catch (e) { prev = null; }
+    if (prev !== null) return;               // 已有真实手选：不接管
+    try {
+        if (typeof sectionManualSet === 'function') sectionManualSet(slug, val);
+    } catch (e) { return; }
+    try { if (typeof sectionStop === 'function') sectionStop(); } catch (e) { /* ignore */ }
+    CommunityPrefsState.suppressed = { slug, value: val };
+    try {
+        const path = String(location.pathname || '');
+        if (prefCommunitySlug(path) === slug) PrefScope.marks.set(slug, { path: path, value: val });
+    } catch (e) { /* ignore */ }
+}
+
+/** 还原我们注入的抑制（只清掉「我们写进去且之后没人改过」的值） */
+function prefReleaseManual() {
+    const s = CommunityPrefsState.suppressed;
+    if (!s) return;
+    CommunityPrefsState.suppressed = null;
+    try {
+        const cur = (typeof sectionManualGet === 'function') ? sectionManualGet(s.slug) : null;
+        if (cur === null || cur !== s.value) return;   // 期间被清掉/被改写：不要动别人的结果
+        if (typeof sectionManualClear === 'function') sectionManualClear(s.slug);
+    } catch (e) { /* ignore */ }
+}
+
+/* ---------------------------------------------------------------- 具体页面隔离 */
+
+/** 解除遮挡（默认分区模块的视觉 guard）：本文件在主页保持/恢复手选时不做改写，
+ *  但路由切换时默认模块可能已经挂上遮挡，这里要主动撤掉，避免计数与列表一直藏着。 */
+function prefGuardRelease(reason) {
+    try {
+        if (typeof sectionGuardRelease === 'function') sectionGuardRelease(reason || 'prefs');
+    } catch (e) { /* ignore */ }
+}
+
+/**
+ * 把「活动手选」归属到具体页面。
+ * 默认模块的手选记忆按社区分键（主页与同社区各作者页共用一条），因此只收回「另一个具体页面
+ * 留下的、且之后没人改过」的那一条：主页 → 作者页时收回主页的手选，作者页 A → 作者页 B 时
+ * 收回 A 的手选，作者页于是回到独立默认 All。主页偏好本身存在 sessionStorage 里，回到裸主页
+ * 按存储恢复，不受影响；带显式 section 的链接照旧原样尊重（本函数不改 URL）。
+ * @returns {string} 收回之后当前页面上的活动手选（''=没有）
+ */
+function prefScopeCommit(pathname) {
+    const path = typeof pathname === 'string' ? pathname : '';
+    const slug = prefCommunitySlug(path);
+    if (!slug) return '';
+    let live = null;
+    try { live = (typeof sectionManualGet === 'function') ? sectionManualGet(slug) : null; } catch (e) { live = null; }
+    const mark = PrefScope.marks.get(slug) || null;
+    if (live !== null && mark && mark.path && mark.path !== path && mark.value === live) {
+        try { if (typeof sectionManualClear === 'function') sectionManualClear(slug); } catch (e) { /* ignore */ }
+        live = null;
+    }
+    PrefScope.marks.set(slug, { path: path, value: live });
+    while (PrefScope.marks.size > PREF_MAX) {
+        const first = PrefScope.marks.keys().next();
+        if (!first || first.done || first.value === slug) break;
+        PrefScope.marks.delete(first.value);
+    }
+    return live === null ? '' : String(live);
+}
+
+/** 路由入口：bootstrap 的 pushState / replaceState 包装里同步调用（早于遮挡判定） */
+function communityPrefsOnRoute() {
+    try {
+        if (!(State.site && State.site.id === 'thunderstore')) return '';
+        return prefScopeCommit(String(location.pathname || ''));
+    } catch (e) { return ''; }
+}
+
+/* ---------------------------------------------------------------- 记录 */
+
+/** 真实交互：分区单选或分类/其它筛选控件上的 click / 选择类键盘 */
+function prefWatchInteractions() {
+    if (prefWatchInteractions.done) return;
+    prefWatchInteractions.done = true;
+    const mark = (ev) => {
+        try {
+            if (!(State.site && State.site.id === 'thunderstore')) return;
+            const target = ev && ev.target;
+            if (!target || typeof target.closest !== 'function') return;
+            const slug = prefHomeSlug(location.pathname);
+            if (!slug) return;
+            let inFilters = null;
+            try { inFilters = target.closest('.package-search__filters'); } catch (e) { inFilters = null; }
+            if (!inFilters) return;
+            if (ev.type === 'keydown') {
+                const key = String(ev.key || '');
+                if (!/^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|Enter| )$/.test(key)) return;
+            }
+            let group = null;
+            try { group = target.closest('[role="radiogroup"]'); } catch (e) { group = null; }
+            const isSection = !!(group && prefIsSectionGroup(group));
+            if (!isSection) {
+                /* 只认分类/其它筛选的真控件：checkbox-list、checkbox、label */
+                let cat = null;
+                try { cat = target.closest('.checkbox-list, [role="checkbox"], input[type="checkbox"], label'); } catch (e) { cat = null; }
+                if (!cat) return;
+            }
+            CommunityPrefsState.pending = {
+                slug,
+                kind: isSection ? 'section' : 'category',
+                value: isSection ? prefOptionValue(target) : '',
+                at: Date.now(),
+            };
+        } catch (e) { /* 卸载中 */ }
+    };
+    document.addEventListener('click', mark, true);
+    document.addEventListener('keydown', mark, true);
+}
+
+/* ---------------------------------------------------------------- 同步 */
+
+/** 一次同步：先消费交互（记录），再在主页按需恢复。 */
+function communityPrefsSync(phase) {
+    if (!(State.site && State.site.id === 'thunderstore')) return prefStatus('unsupported', 'not-thunderstore', '');
+    let pathname = '';
+    let search = '';
+    try {
+        pathname = String(location.pathname || '');
+        search = String(location.search || '');
+    } catch (e) {
+        return prefStatus('unsupported', 'document-gone', '');
+    }
+    const slug = prefHomeSlug(pathname);
+
+    /* ⓪ 活动手选按具体页面归属：切到别的具体页面（作者页 / 另一个作者页）时先收回上一页的手选，
+     *    否则默认模块会以「本社区有真实手选」把作者页锁在第一档，遮挡也会因此被跳过。 */
+    prefScopeCommit(pathname);
+
+    /* ① 消费真实交互（此时站点已把 URL/选中态更新完毕） */
+    const pending = CommunityPrefsState.pending;
+    CommunityPrefsState.pending = null;
+    let acted = false;
+    if (pending && slug && pending.slug === slug && prefArea()) {
+        acted = true;
+        const parsed = prefParse(search);
+        const state = prefStateFrom(pending, parsed);
+        if (state.mode === 'uuid' && !state.value) prefClear(slug);
+        else prefSaveState(slug, state);
+    }
+
+    /* ①·b 本 tick 刚由真实交互驱动：当前 URL 就是用户刚选好的最终状态，
+     * 不再「恢复」（否则会为同一次选择多发起一次整页 replace）。 */
+    if (acted) return prefStatus('recorded', 'just-interacted', '');
+
+    /* ② 不在主页：解除仅为主页注入的抑制（作者页/详情页不该被锁在默认 All 之外） */
+    if (!slug) {
+        prefReleaseManual();
+        return prefStatus('idle', 'not-community-home', '');
+    }
+
+    const parsed = prefParse(search);
+
+    /* ③ 显式目标链接优先：URL 已带筛选 → 本次按链接来，不覆盖、也不写成长手选 */
+    if (parsed.hasFilter) {
+        prefReleaseManual();
+        return prefStatus('explicit', 'url-has-explicit-filter', '');
+    }
+
+    /* ④ 没存过状态：什么都不做，交给默认模块（无真实手选 → 默认 All） */
+    const stored = prefRead(slug);
+    if (!stored) {
+        prefReleaseManual();
+        return prefStatus('default', 'no-stored-preference', '');
+    }
+
+    /* ⑤ 恢复：All 态只恢复分类（让默认模块补 section=all）；first/uuid 分别处理 */
+    if (stored.mode === 'all' && !stored.include.length && !stored.exclude.length) {
+        prefClear(slug);
+        prefReleaseManual();
+        return prefStatus('default', 'stored-state-was-empty', '');
+    }
+
+    let sectionValue = '';
+    if (stored.mode === 'uuid') sectionValue = stored.value;
+    if (stored.mode === 'all') sectionValue = '';          // 不写 section，让默认模块补 All
+    if (stored.mode === 'first') sectionValue = '';
+
+    /* 先抑制默认模块（无论后面是导航还是「只保留第一档」） */
+    if (stored.mode === 'first') prefMarkManual(slug, '');
+    else if (stored.mode === 'uuid') prefMarkManual(slug, stored.value);
+    else prefMarkManual(slug, '');                        // all + 分类：本文件里由我们恢复，避免它只补 All 丢分类
+
+    const target = prefBuildUrl(sectionValue, stored.include, stored.exclude);
+    if (!target) {
+        /* 不导航（例如手选回第一档）：本页由我们保持原样，遮挡不该继续藏着计数与列表 */
+        prefGuardRelease('prefs-kept');
+        return prefStatus('kept', 'nothing-to-restore', '');
+    }
+
+    CommunityPrefsState.restored = target;
+    prefStatus('restored', phase || 'sync', target);
+    try {
+        location.replace(target);
+    } catch (e) {
+        prefReleaseManual();
+        return prefStatus('failed', 'replace-failed:' + String((e && e.message) || e), target);
+    }
+    return CommunityPrefsState.status;
+}
+
+/** 启动：必须早于默认分区模块（bootstrap 里先调这个） */
+function communityPrefsBoot() {
+    if (!(State.site && State.site.id === 'thunderstore')) return prefStatus('unsupported', 'not-thunderstore', '');
+    prefWatchInteractions();
+    if (!communityPrefsBoot.lifecycle) {
+        communityPrefsBoot.lifecycle = true;
+        window.addEventListener('pagehide', () => { prefReleaseManual(); });
+    }
+    return communityPrefsSync('boot');
+}
+
+/** 路由变化入口（bootstrap 的 tick 调用，早于 communitySectionSync） */
+function communityPrefsOnUrlChange() {
+    return communityPrefsSync('nav');
+}
+
+function communityPrefsStatus() {
+    const stored = (() => {
+        try {
+            const slug = prefHomeSlug(location.pathname);
+            return slug ? prefRead(slug) : null;
+        } catch (e) { return null; }
+    })();
+    return {
+        prefs: CommunityPrefsState.status.prefs,
+        reason: CommunityPrefsState.status.reason,
+        target: CommunityPrefsState.status.target,
+        restored: CommunityPrefsState.restored,
+        stored,
+        suppressed: CommunityPrefsState.suppressed ? CommunityPrefsState.suppressed.slug : '',
+        scope: Array.from(PrefScope.marks.entries()).map((e) => [e[0], e[1].path, e[1].value]),
+        index: prefIndexRead(),
+        max: PREF_MAX,
+        ttlMs: PREF_TTL_MS,
+    };
+}
+
+/* =============================================================================
  * community-section.js —— Thunderstore 社区页 / 作者列表页默认分区选 All
  *
  * 站点现状（2026-12-07 实测 SSR，见 docs/evidence/thunderstore-section-2026-12-07.md）：
  *   · /c/<社区>/ 与 /c/<社区>/p/<作者>/ 都有 <details><summary>Sections</summary>
- *     里的 Radix 单选组 div[role="radiogroup"].radio-group：
+ *     里的 Radix 单选组 div[role="radiogroup"].radio-group（侧栏 + drawer 各一份）：
  *       <label class="radio-group__label …">
  *         <button role="radio" aria-checked="true|false" data-state="checked|unchecked" value="all|uuid">
  *         <input type="radio" value="all|uuid">All
  *   · 不带 section 参数时服务端默认选**第一个真实分区**（gtfo / riskofrain2 都是
  *     「Mods (excluding AI)」），All 是固定哨兵 value="all"（= 含 AI 的全部包）。
- *   · 官方 PackageSearchLogic 在**手选第一个分区**后会删掉 section 参数，
- *     因此「URL 没有 section」既可能是首次进入，也可能是用户手选回了第一分区。
+ *   · 分类是真·多选，走 URL 的 includedCategories / excludedCategories（可重复、数值或 uuid），
+ *     与单选的 section 完全不同轴；「默认 All」**不等于**抹掉分类。
  *
- * 机制：一次 location.replace（只追加 section=all，raw query 与 hash 原样保留）。
- *   · 服务端已实测 /c/<社区>/?section=all 与 /c/<社区>/p/<作者>/?section=all 均为
- *     HTTP 200 且 SSR 里 All 就是选中项 → 不依赖客户端水合，列表由后端真实渲染。
- *   · 不用 synthetic click：SSR 尚未水合时点原生控件可能什么都不发生（假成功），
- *     也不想赌 Radix 的点击会保留其它查询参数与 hash。replace 是**显式一次**的导航，
- *     不写 history.pushState/replaceState 伪造 URL，不 patch fetch/XHR/定时器，
- *     不新增任何权限层钩子。
- *   · replace 是整篇文档导航：新文档 URL 自带 section=all，本模块在新文档里什么都不做，
- *     因此不可能形成导航循环。
+ * 机制：一次 location.replace（只追加 section=all，raw query 与 hash 原样保留 → 分类不受影响）。
+ *   · /c/<社区>/?section=all 与 /c/<社区>/p/<作者>/?section=all 均为 HTTP 200 且 SSR 里 All
+ *     就是选中项 → 不依赖客户端水合，列表由后端真实渲染。
+ *   · 不用 synthetic click（SSR 未水合时可能假成功，也赌不起 Radix 是否保留其它参数）；
+ *     不写 history.pushState/replaceState 伪造 URL，不 patch fetch/XHR/定时器，不新增 @grant。
+ *   · replace 是整篇文档导航：新文档 URL 自带 section=all，本模块在新文档里不再改写。
  *
- * 记账（都在**当前文档**内）：
- *   · identity = pathname + '|' + history.state.key —— 一个 identity 只判定一次；
- *     React Router 每推进一个历史条目都会给 state.key，所以「重新点进同一个作者」是新 identity，
- *     而「同一次进入里的 query tick」不是。没有 state.key 时退化为整条 URL。
- *   · userChosen = 已经带显式 section（含空显式参数/重复项）或用户手动点过分区组的 pathname：
- *     这些路径一律不再碰。这样「手选第一分区 → section 被站点删掉」不会被重新改写成 All。
- *   · 每条路径的等待预算有上限（默认 15s），到点即停并记账，静态无分区页不会一直轮询。
+ * 闪烁修复（v1.0.10）：replace 从解析期到新文档首帧之间，旧文档会继续显示「第一分区」的
+ * 内容（实测 GTFO / Kaldea 各 60 帧）。因此本模块在**解析期**就做两件事：
+ *   1. 确认「目标路由 + 无 section + 无真实手选」后立即注入条件 CSS
+ *      （`html[data-modszh-section-guard]`），只隐藏会显示错误状态的三类节点：
+ *      计数（`.package-search__results`）、列表/空态（`.package-search__packages` /
+ *      `.no-result`）、被选中的非 All 分区单选（含标签，侧栏与 drawer 两份都命中）。
+ *      不隐藏头部、筛选器外壳、布局与抽屉开关，不做整页白屏/骨架/动画。
+ *   2. document 级 MutationObserver 在解析期直接判定：分区组一解析出来就决定，
+ *      不再等 DOMContentLoaded 与 160ms 静默期，二次导航更早发起。
+ *   遮挡有界：already-all / 显式 section / 真实手选 / 无分区 / 失败 / 超时 / 切路由 /
+ *   pagehide / bfcache 恢复都会解除；发起 replace 后另有 2.5s 兜底上限。
+ *   站点 SSR 的侧栏与 drawer 分区组都排在 `.package-search__search-params`（计数）之前，
+ *   因此「计数容器已出现但仍无分区组」= 本页确实没有分区：立刻解除遮挡、不做导航。
  *
- * 只处理「确有 All 选项且当前默认不是 All」的列表；包详情页、404、没有分区组的社区、
- * 其他站点、URL 已带 section 的页面一律不改。
+ * 手选记忆（v1.0.10，按社区，文档内）：
+ *   · 只有**真实交互**才算手选：分区单选上的 click（读控件 value）与选择类按键（方向键/Home/
+ *     End/Enter/Space）。脚本自己补的 `section=all` 只是「默认」，永远不算手选。
+ *   · URL 里出现「非 all 的显式 section」（历史条目、分享链接、书签）按显式选择记账，优先保留。
+ *   · 手选分区（含手选回第一档——站点会把 section 参数删掉）在该社区之后的返回/切页里保留，
+ *     不再被改写成 All；清除手选（选 All，或在筛选区交互后 URL 既无 section 也无分类）恢复默认 All。
+ *   · 记忆按社区 slug 存，跨社区不串；不按 pathname 永久钉死，所以回到裸 URL 不会只剩站方默认。
  * ========================================================================== */
 
 const SECTION_KEY = 'section';
-const SECTION_QUIET_MS = 160;         // DOM 静默期：连续变更停止后再判定
+const SECTION_CATEGORY_KEYS = ['includedcategories', 'excludedcategories'];
+const SECTION_QUIET_MS = 160;         // SPA 后的 DOM 静默期（解析期不走这条）
 const SECTION_SUMMARY_TEXT = /^(?:sections|分区)$/i;
+
+/* 遮挡（只在「已确认要改写成 All」时使用） */
+const SECTION_GUARD_ATTR = 'data-modszh-section-guard';
+const SECTION_GUARD_STYLE_ID = 'mods-zh-section-guard';
+/* 遮挡的两个上限；测试/调试可用 window.__MODS_ZH_SECTION_GUARD_{TTL,NAV}_MS__ 覆盖 */
+const SECTION_GUARD_TTL_MS = (() => {
+    try {
+        const v = Number(window.__MODS_ZH_SECTION_GUARD_TTL_MS__);
+        if (v > 0) return v;
+    } catch (e) { /* 无 window */ }
+    return 1500;                      // 等待判定时的上限
+})();
+const SECTION_GUARD_NAV_MS = (() => {
+    try {
+        const v = Number(window.__MODS_ZH_SECTION_GUARD_NAV_MS__);
+        if (v > 0) return v;
+    } catch (e) { /* 无 window */ }
+    return 2500;                      // 已发起 replace 后的兜底上限
+})();
+const SECTION_GUARD_SELECTORS = [
+    '.package-search__results',        // 计数：<p class="package-count">1-20 of 750 results</p>
+    '.package-search__packages',       // 实际列表（.package-search__grid）与空态外壳
+    '.no-result',                      // 空态
+    '[role="radiogroup"] > label.radio-group__label--selected:not(:has(input[value="all"]))',
+];
+/* 站点 SSR 里侧栏/drawer 两个分区组都排在计数容器之前：计数已出现而仍无分区组 = 没有分区 */
+const SECTION_SHELL_SELECTOR = '.package-search__search-params, .package-search__results';
+/* 筛选区（分区 + 分类 + 其它筛选）：在此交互后若 URL 变空，视为用户清除了手选 */
+const SECTION_FILTER_SELECTOR = '.package-search__filters';
 
 /* 单条 identity 的等待预算；测试/调试可用 window.__MODS_ZH_SECTION_BUDGET_MS__ 覆盖
  * （与引擎的 __MODS_ZH_FORCE_SITE__ 同一调试约定）。生产默认 15s，到点即停。 */
@@ -2872,14 +3553,25 @@ const CommunitySectionState = {
     enabled: true,
     /** @type {Set<string>} 已判定过的 identity（pathname|history.state.key） */
     decided: new Set(),
-    /** @type {Set<string>} 已由 URL 明确或用户手选过的 pathname：不再改写 */
-    userChosen: new Set(),
+    /** @type {Map<string, string>} 社区 slug -> 真实手选的分区 value（'' = 第一档，站点删掉了参数） */
+    manualSections: new Map(),
+    /** 最近一次筛选区交互发生在哪个社区（清空筛选时只清该社区的手选记忆） */
+    filterTouchKey: '',
     observer: null,
     timer: 0,
     deadline: 0,
     lastPath: '',
+    navigating: false,      // 已发起 replace、等新文档接管（此时遮挡要继续）
     replaced: '',           // 最近一次发起 replace 的目标 URL（诊断用）
     status: { section: 'idle', reason: '', path: '', target: '' },
+};
+
+const SectionGuard = {
+    style: null,
+    applied: false,
+    timer: 0,
+    reason: '',
+    entry: '',      // 已经为哪个 identity 遮挡过（到点解除后不再为同一条目重复遮挡）
 };
 
 /* ---------------------------------------------------------------- URL 判定 */
@@ -2892,24 +3584,43 @@ function sectionTargetPath(pathname) {
     return '';
 }
 
-/** 查询串里是否存在 section 键：含空显式参数（?section=）、重复项与百分号编码形态。
- *  存在即视为用户/站点的显式选择，本模块一律不动。 */
-function sectionExplicit(search) {
+/** 社区 slug（/c/<slug>/…）：手选记忆的作用域 */
+function sectionCommunityKey(path) {
+    const m = /^\/c\/([^/]+)/.exec(typeof path === 'string' ? path : '');
+    return m ? m[1] : '';
+}
+
+/**
+ * 解析查询串。
+ * @returns {{section: string|null, hasCategories: boolean}} section: null=没有该键，
+ *          ''=空显式参数（?section=），否则为解码后的值
+ */
+function sectionParseSearch(search) {
     let s = typeof search === 'string' ? search : '';
     if (s.charAt(0) === '?') s = s.slice(1);
-    if (!s) return false;
+    const out = { section: null, hasCategories: false };
+    if (!s) return out;
     for (const part of s.split('&')) {
         if (!part) continue;
         const eq = part.indexOf('=');
-        const raw = (eq === -1 ? part : part.slice(0, eq)).replace(/\+/g, ' ');
-        let key = raw;
-        try { key = decodeURIComponent(raw); } catch (e) { key = raw; }
-        if (key === SECTION_KEY) return true;
+        const rawKey = (eq === -1 ? part : part.slice(0, eq)).replace(/\+/g, ' ');
+        const rawVal = eq === -1 ? '' : part.slice(eq + 1).replace(/\+/g, ' ');
+        let key = rawKey;
+        let val = rawVal;
+        try { key = decodeURIComponent(rawKey); } catch (e) { key = rawKey; }
+        try { val = decodeURIComponent(rawVal); } catch (e) { val = rawVal; }
+        const lower = key.toLowerCase();
+        if (lower === SECTION_KEY) {
+            // 重复项：只要出现过就以第一次为准（与站点读取第一个值的口径一致）
+            if (out.section === null) out.section = val;
+            continue;
+        }
+        if (SECTION_CATEGORY_KEYS.indexOf(lower) !== -1) out.hasCategories = true;
     }
-    return false;
+    return out;
 }
 
-/** 目标 URL：只追加 section=all，raw query（含重复项/空值）与 hash 逐字保留 */
+/** 目标 URL：只追加 section=all，raw query（含分类/重复项/空值）与 hash 逐字保留 */
 function sectionTargetUrl() {
     const raw = location.search || '';
     let search;
@@ -2934,6 +3645,23 @@ function sectionIdentity(path) {
     let hash = '';
     try { hash = String(location.hash || ''); } catch (e) { hash = ''; }
     return path + '|' + (search === null ? '' : search) + hash;
+}
+
+/* 文档还活着吗：卸载中（含 jsdom 的 window.close()）location 会被拆掉，
+ * 定时器与 MutationObserver 仍可能被回调一次，裸读 location 会抛
+ * 「Cannot read properties of null (reading '_location')」。返回 null = 文档已不可用。 */
+function sectionLivePath() {
+    try {
+        if (typeof location === 'undefined' || !location) return null;
+        return sectionTargetPath(location.pathname);
+    } catch (e) { return null; }
+}
+
+function sectionLiveSearch() {
+    try {
+        if (typeof location === 'undefined' || !location) return null;
+        return String(location.search || '');
+    } catch (e) { return null; }
 }
 
 /* ---------------------------------------------------------------- DOM 判定 */
@@ -2988,7 +3716,7 @@ function sectionCheckedValue(group) {
 }
 
 /** 页面 head 的 canonical pathname：证明 head 里挂的确实是当前路由的文档。
- *  没有 canonical（站点改版/测试夹具）时返回 null，由静默期与其余判定兜底。 */
+ *  没有 canonical（站点改版/测试夹具）时返回 null，由其余判定兜底。 */
 function sectionCanonicalPath() {
     let link = null;
     try { link = document.querySelector('link[rel="canonical"]'); } catch (e) { return null; }
@@ -3003,21 +3731,85 @@ function sectionSamePath(a, b) {
     return norm(a) === norm(b);
 }
 
-/* 文档还活着吗：卸载中（含 jsdom 的 window.close()）location 会被拆掉，
- * 定时器与 MutationObserver 仍可能被回调一次，裸读 location 会抛
- * 「Cannot read properties of null (reading '_location')」。返回 null = 文档已不可用。 */
-function sectionLivePath() {
-    try {
-        if (typeof location === 'undefined' || !location) return null;
-        return sectionTargetPath(location.pathname);
-    } catch (e) { return null; }
+/** 列表外壳（计数/结果容器）是否已经解析出来：用于「本页没有分区」的早判 */
+function sectionListingShellSeen() {
+    try { return !!document.querySelector(SECTION_SHELL_SELECTOR); } catch (e) { return false; }
 }
 
-function sectionLiveSearch() {
+/* ---------------------------------------------------------------- 遮挡（闪烁） */
+
+function sectionGuardCss() {
+    const gate = 'html[' + SECTION_GUARD_ATTR + '] ';
+    return SECTION_GUARD_SELECTORS.map((sel) => gate + sel + '{visibility:hidden !important;}').join('\n');
+}
+
+function sectionGuardArm(ms) {
+    if (SectionGuard.timer) { clearTimeout(SectionGuard.timer); SectionGuard.timer = 0; }
+    SectionGuard.timer = setTimeout(() => {
+        SectionGuard.timer = 0;
+        sectionGuardRelease('expiry');
+    }, ms);
+}
+
+/** 安装/续期遮挡：只在「确认要改写成 All」的路径上调用；没有根元素时等下一次回调。
+ *  entry 用来防重复：某条历史条目的遮挡到点解除后，不再为同一条目反复遮挡。 */
+function sectionGuardInstall(reason, entry) {
     try {
-        if (typeof location === 'undefined' || !location) return null;
-        return String(location.search || '');
-    } catch (e) { return null; }
+        const id = entry || '';
+        if (!SectionGuard.applied && id && SectionGuard.entry === id) return false;
+        const root = document.documentElement;
+        if (!root) return false;
+        if (id) SectionGuard.entry = id;
+        if (!SectionGuard.style) {
+            const head = document.head || root;
+            const style = document.createElement('style');
+            style.id = SECTION_GUARD_STYLE_ID;
+            style.textContent = sectionGuardCss();
+            if (head.firstChild) head.insertBefore(style, head.firstChild);
+            else head.appendChild(style);
+            SectionGuard.style = style;
+        }
+        if (!SectionGuard.applied) root.setAttribute(SECTION_GUARD_ATTR, '1');
+        SectionGuard.applied = true;
+        SectionGuard.reason = reason || 'parse';
+        sectionGuardArm(SECTION_GUARD_TTL_MS);
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+/** 解除遮挡：属性与样式表一起撤掉，绝不留下长久遮挡 */
+function sectionGuardRelease(reason) {
+    if (SectionGuard.timer) { clearTimeout(SectionGuard.timer); SectionGuard.timer = 0; }
+    try {
+        const root = document.documentElement;
+        if (root) root.removeAttribute(SECTION_GUARD_ATTR);
+    } catch (e) { /* 文档已卸载 */ }
+    if (SectionGuard.style) {
+        try { SectionGuard.style.remove(); } catch (e) { /* 已卸载 */ }
+        SectionGuard.style = null;
+    }
+    if (SectionGuard.applied) SectionGuard.reason = reason || 'release';
+    SectionGuard.applied = false;
+}
+
+/* ---------------------------------------------------------------- 手选记忆 */
+
+function sectionManualGet(key) {
+    return CommunitySectionState.manualSections.has(key)
+        ? CommunitySectionState.manualSections.get(key)
+        : null;
+}
+
+function sectionManualSet(key, value) {
+    if (!key) return;
+    CommunitySectionState.manualSections.set(key, String(value || ''));
+}
+
+function sectionManualClear(key) {
+    if (!key) return;
+    CommunitySectionState.manualSections.delete(key);
 }
 
 /* ---------------------------------------------------------------- 状态与调度 */
@@ -3044,40 +3836,48 @@ function sectionStop() {
     }
 }
 
+/** document 级观察：解析期就能拿到分区组（body 还不存在时也有效） */
 function sectionObserve() {
     if (CommunitySectionState.observer || typeof MutationObserver !== 'function') return;
-    if (!document.body) return;
     CommunitySectionState.observer = new MutationObserver(() => {
         // 卸载中的回调一律就地停掉，不抛错、不重排
         try {
             if (!CommunitySectionState.enabled) return;
             const path = sectionLivePath();
-            if (path === null) { sectionStop(); return; }
-            if (!path || CommunitySectionState.userChosen.has(path)) return;
+            if (path === null) { sectionStop(); sectionGuardRelease('unload'); return; }
+            if (!path) return;
             const search = sectionLiveSearch();
-            if (search === null) { sectionStop(); return; }
-            if (sectionExplicit(search)) return;
-            if (Date.now() > CommunitySectionState.deadline) { sectionStop(); return; }
-            sectionSchedule();
+            if (search === null) { sectionStop(); sectionGuardRelease('unload'); return; }
+            if (Date.now() > CommunitySectionState.deadline) {
+                sectionStop();
+                sectionGuardRelease('expiry');
+                return;
+            }
+            // 解析期：直接判定（不等静默期）；之后（SPA 切换）才走 160ms 静默
+            if (document.readyState === 'loading') sectionAttempt();
+            else sectionSchedule();
         } catch (e) {
             sectionStop();
+            sectionGuardRelease('unload');
         }
     });
-    CommunitySectionState.observer.observe(document.body, { childList: true, subtree: true });
+    try { CommunitySectionState.observer.observe(document, { childList: true, subtree: true }); } catch (e) {
+        CommunitySectionState.observer = null;
+    }
 }
 
-/** DOM 静默后再判定：SPA 切换时旧树先到，等新树落地 */
+/** SPA 后 DOM 静默再判定：旧树先到，等新树落地 */
 function sectionSchedule() {
     if (CommunitySectionState.timer) return;
     CommunitySectionState.timer = setTimeout(() => {
-        try { sectionAttempt(); } catch (e) { sectionStop(); }
+        try { sectionAttempt(); } catch (e) { sectionStop(); sectionGuardRelease('unload'); }
     }, SECTION_QUIET_MS);
 }
 
 /* ---------------------------------------------------------------- 判定与执行 */
 
 /**
- * 一次判定：条件全满足才发起一次 location.replace。
+ * 一次判定。四条互斥出口：显式 section / 已是 All / 真实手选 / 改写为 All。
  * @returns {{section:string, reason:string, path:string, target:string}}
  */
 function sectionAttempt() {
@@ -3085,47 +3885,84 @@ function sectionAttempt() {
     if (!CommunitySectionState.enabled) return sectionStatus('off', '模块已关闭', '');
 
     const path = sectionLivePath();
-    if (path === null) { sectionStop(); return sectionStatus('unsupported', 'document 已卸载', ''); }
-    if (!path) { sectionStop(); return sectionStatus('unsupported', '不是社区页/作者列表路径', ''); }
-    if (CommunitySectionState.userChosen.has(path)) {
+    if (path === null) { sectionStop(); sectionGuardRelease('unload'); return sectionStatus('unsupported', 'document 已卸载', ''); }
+    if (!path) {
         sectionStop();
-        return sectionStatus('user-choice', '本条路径已有显式分区或用户手选，保持原样', path);
+        sectionGuardRelease('route');
+        return sectionStatus('unsupported', '不是社区页/作者列表路径', '');
     }
     const search = sectionLiveSearch();
-    if (search === null) { sectionStop(); return sectionStatus('unsupported', 'document 已卸载', ''); }
-    if (sectionExplicit(search)) {
-        // 显式 section（含空值/重复项）：记账后彻底放手，用户之后再手选回第一分区也不会被改写
-        CommunitySectionState.userChosen.add(path);
-        sectionStop();
-        return sectionStatus('explicit', 'URL 已有显式 section 参数，保持原样', path);
-    }
+    if (search === null) { sectionStop(); sectionGuardRelease('unload'); return sectionStatus('unsupported', 'document 已卸载', ''); }
 
+    const key = sectionCommunityKey(path);
+    const parsed = sectionParseSearch(search);
     const identity = sectionIdentity(path);
+
+    /* ① 显式非 all 的 section：历史条目/链接/书签优先，原样保留并记为显式选择 */
+    if (parsed.section !== null && parsed.section !== '' && parsed.section !== 'all') {
+        sectionManualSet(key, parsed.section);
+        CommunitySectionState.decided.add(identity);
+        sectionStop();
+        sectionGuardRelease('explicit-section');
+        return sectionStatus('explicit', 'URL 已有显式分区，保持原样', path);
+    }
+    /* ② 空显式参数（?section=）：同样视为显式，不改写 */
+    if (parsed.section === '') {
+        CommunitySectionState.decided.add(identity);
+        sectionStop();
+        sectionGuardRelease('explicit-empty');
+        return sectionStatus('explicit', 'URL 有空显式 section 参数，保持原样', path);
+    }
+    /* ③ 已经是 section=all（本模块签名或用户选择）：默认态，不动 */
+    if (parsed.section === 'all') {
+        CommunitySectionState.decided.add(identity);
+        sectionStop();
+        sectionGuardRelease('already-all');
+        return sectionStatus('already-all', 'URL 已是 section=all，不改', path);
+    }
+    /* ④ 有真实手选：保留（含手选回第一档后站点删掉参数的情况） */
+    if (sectionManualGet(key) !== null) {
+        CommunitySectionState.decided.add(identity);
+        sectionStop();
+        sectionGuardRelease('manual-section');
+        return sectionStatus('manual', '本社区有真实手选，保持原样', path);
+    }
     if (CommunitySectionState.decided.has(identity)) {
         sectionStop();
+        /* 已经发起 replace 时保持遮挡（导航还在路上）；否则这条历史条目无事可做，解除遮挡 */
+        if (!CommunitySectionState.navigating) sectionGuardRelease('done');
         return sectionStatus('done', '本历史条目已判定过，不改', path);
     }
     if (Date.now() > CommunitySectionState.deadline) {
-        // 预算到点：记账并停，不保留观察者，静态无分区页不会一直轮询
         CommunitySectionState.decided.add(identity);
         sectionStop();
+        sectionGuardRelease('timeout');
         return sectionStatus('timeout', '等待超时（DOM 没有出现可判定的分区组）', path);
     }
-    if (!document.body) { sectionStop(); return sectionStatus('waiting', 'document.body 未就绪', path); }
 
-    const group = sectionFindGroup();
-    if (!group) {
-        sectionSchedule();
-        return sectionStatus('waiting', '本页还没有带 All 的分区单选组', path);
-    }
+    /* 走到这里才确定「要改写成 All」：先上遮挡，再判定 */
+    sectionGuardInstall('parse', identity);
+    if (!document.body) return sectionStatus('waiting', 'document.body 未就绪', path);
+
     /* 旧 DOM 竞态守卫，必须在任何「选中值」判定之前：
-     * head 的 canonical 指向别的路由 = 当前 DOM 还是上一次路由的树。
-     * 反例（真实存在的顺序）：从 /c/A/?section=all 跳到 /c/B/ 时旧树仍在，All 仍是选中项；
-     * 若不先验 canonical，就会把 B 判成 already-all 并记账，B 的真 DOM 到来后也不再处理。 */
+     * head 的 canonical 指向别的路由 = 当前 DOM 还是上一次路由的树。 */
     const canonical = sectionCanonicalPath();
     if (canonical && !sectionSamePath(canonical, path)) {
         sectionSchedule();
         return sectionStatus('stale', 'DOM 仍属于上一个路由（canonical 不匹配），等待新树', path);
+    }
+
+    const group = sectionFindGroup();
+    if (!group) {
+        /* 计数容器已出现而仍无分区组：本页确实没有分区（站点 SSR 两个分区组都排在它之前） */
+        if (sectionListingShellSeen()) {
+            CommunitySectionState.decided.add(identity);
+            sectionStop();
+            sectionGuardRelease('no-sections');
+            return sectionStatus('no-sections', '本页没有分区组，不改', path);
+        }
+        sectionSchedule();
+        return sectionStatus('waiting', '本页还没有带 All 的分区单选组', path);
     }
     const checked = sectionCheckedValue(group);
     if (checked === null) {
@@ -3135,20 +3972,31 @@ function sectionAttempt() {
     if (checked === 'all') {
         CommunitySectionState.decided.add(identity);
         sectionStop();
+        sectionGuardRelease('already-all');
         return sectionStatus('already-all', '默认已经是 All，不改', path);
     }
-    /* 动手前最后一次核对：这期间站点可能已经自己改过 URL 或换了节点 */
+
+    /* 动手前最后一次核对：这期间站点/用户可能已经改了 URL 或换了节点 */
     const nowPath = sectionLivePath();
     const nowSearch = sectionLiveSearch();
     if (nowPath === null || nowSearch === null) {
         sectionStop();
+        sectionGuardRelease('unload');
         return sectionStatus('unsupported', 'document 已卸载', path);
     }
     if (nowPath !== path) return sectionStatus('stale', '路径已变化，放弃本次', path);
-    if (sectionExplicit(nowSearch)) {
-        CommunitySectionState.userChosen.add(path);
+    const nowParsed = sectionParseSearch(nowSearch);
+    if (nowParsed.section !== null) {
+        CommunitySectionState.decided.add(identity);
         sectionStop();
+        sectionGuardRelease('explicit');
         return sectionStatus('explicit', '出现显式 section 参数，放弃本次', path);
+    }
+    if (sectionManualGet(key) !== null) {
+        CommunitySectionState.decided.add(identity);
+        sectionStop();
+        sectionGuardRelease('manual-section');
+        return sectionStatus('manual', '判定期间出现真实手选，放弃本次', path);
     }
     if (!group.isConnected) {
         sectionSchedule();
@@ -3160,15 +4008,21 @@ function sectionAttempt() {
     try {
         target = sectionTargetUrl();
     } catch (e) {
+        sectionGuardRelease('failed');
         return sectionStatus('failed', '读取 location 失败：' + String((e && e.message) || e), path);
     }
     CommunitySectionState.decided.add(identity);
     CommunitySectionState.replaced = target;
+    CommunitySectionState.navigating = true;
     sectionStop();
-    sectionStatus('applied', '已发起一次 replace，只追加 section=all（保留其它查询值与 hash）', path, target);
+    /* 发起导航后继续遮挡，但只留一个兜底上限：导航若被取消（beforeunload 等）也会解除 */
+    sectionGuardInstall('navigating', identity);
+    sectionGuardArm(SECTION_GUARD_NAV_MS);
+    sectionStatus('applied', '已发起一次 replace，只追加 section=all（保留分类等查询值与 hash）', path, target);
     try {
         location.replace(target);
     } catch (e) {
+        sectionGuardRelease('failed');
         return sectionStatus('failed', 'replace 失败：' + String((e && e.message) || e), path, target);
     }
     return CommunitySectionState.status;
@@ -3179,38 +4033,46 @@ function communitySectionSync() {
     if (!CommunitySectionState.enabled) return sectionStatus('off', '模块已关闭', '');
     if (!(State.site && State.site.id === 'thunderstore')) {
         sectionStop();
+        sectionGuardRelease('site');
         return sectionStatus('unsupported', '不是 Thunderstore', '');
     }
     const path = sectionLivePath();
-    if (path === null) { sectionStop(); return sectionStatus('unsupported', 'document 已卸载', ''); }
-    if (!path) { sectionStop(); return sectionStatus('unsupported', '不是社区页/作者列表路径', ''); }
-    if (CommunitySectionState.userChosen.has(path)) {
+    if (path === null) { sectionStop(); sectionGuardRelease('unload'); return sectionStatus('unsupported', 'document 已卸载', ''); }
+    if (!path) {
         sectionStop();
-        return sectionStatus('user-choice', '本条路径已有显式分区或用户手选，保持原样', path);
+        sectionGuardRelease('route');
+        return sectionStatus('unsupported', '不是社区页/作者列表路径', '');
     }
     const search = sectionLiveSearch();
-    if (search === null) { sectionStop(); return sectionStatus('unsupported', 'document 已卸载', ''); }
-    if (sectionExplicit(search)) {
-        CommunitySectionState.userChosen.add(path);
-        sectionStop();
-        return sectionStatus('explicit', 'URL 已有显式 section 参数，保持原样', path);
+    if (search === null) { sectionStop(); sectionGuardRelease('unload'); return sectionStatus('unsupported', 'document 已卸载', ''); }
+
+    /* 清空筛选 = 恢复默认：本次路由变化由筛选区交互引起，且 URL 既无 section 也无分类 */
+    const touchKey = CommunitySectionState.filterTouchKey;
+    if (touchKey) {
+        CommunitySectionState.filterTouchKey = '';
+        const parsed = sectionParseSearch(search);
+        if (parsed.section === null && !parsed.hasCategories) sectionManualClear(touchKey);
     }
+
     // 新的目标路径：重开等待预算 + 观察者（同一路径的 query tick 不延长预算）
     if (CommunitySectionState.lastPath !== path) {
         CommunitySectionState.lastPath = path;
+        CommunitySectionState.navigating = false;
         CommunitySectionState.deadline = Date.now() + SECTION_BUDGET_MS;
     }
     sectionObserve();
     return sectionAttempt();
 }
 
-/** 启动：document-start 时 body 可能还没解析出来，等到 DOMContentLoaded 再判定 */
+/** 启动：解析期就开始工作（document-start 时 body/根元素可能都还没有） */
 function communitySectionBoot() {
     CommunitySectionState.site = State.site ? State.site.id : '';
-    if (State.site && State.site.id === 'thunderstore') sectionWatchUserChoice();
-    if (document.body) { return communitySectionSync(); }
-    document.addEventListener('DOMContentLoaded', () => { communitySectionSync(); }, { once: true });
-    return sectionStatus('waiting', '等待 DOMContentLoaded', '');
+    if (!(State.site && State.site.id === 'thunderstore')) {
+        return sectionStatus('unsupported', '不是 Thunderstore', '');
+    }
+    sectionWatchInteractions();
+    sectionWatchLifecycle();
+    return communitySectionSync();
 }
 
 function communitySectionStatus() {
@@ -3221,35 +4083,102 @@ function communitySectionStatus() {
         path: st.path,
         target: st.target,
         replaced: CommunitySectionState.replaced,
-        userChosen: Array.from(CommunitySectionState.userChosen),
+        manualSections: Array.from(CommunitySectionState.manualSections.entries()),
         decided: Array.from(CommunitySectionState.decided),
+        guard: { applied: SectionGuard.applied, reason: SectionGuard.reason },
         enabled: CommunitySectionState.enabled,
     };
 }
 
-/* 用户手选保护：分区组里的真实点击/键盘操作即视为「用户自己选了」，该 pathname 之后一律不改写。
- * 本模块自己不合成点击（走 replace），因此这里收到的都是用户或站点自己的交互。 */
-function sectionWatchUserChoice() {
-    if (sectionWatchUserChoice.done) return;
-    sectionWatchUserChoice.done = true;
-    const onUserPick = (ev) => {
+/* ---------------------------------------------------------------- 交互捕获 */
+
+/* 生命周期：离开页面 / bfcache 恢复都解除遮挡并停止观察，回到前台按当前 URL 重新判定。
+ * 只挂在 window 上，不改站点对象。 */
+function sectionWatchLifecycle() {
+    if (sectionWatchLifecycle.done) return;
+    sectionWatchLifecycle.done = true;
+    window.addEventListener('pagehide', () => {
+        CommunitySectionState.navigating = false;
+        sectionStop();
+        sectionGuardRelease('pagehide');
+    });
+    window.addEventListener('pageshow', (ev) => {
+        if (!ev || !ev.persisted) return;
+        CommunitySectionState.navigating = false;
+        sectionStop();
+        sectionGuardRelease('bfcache');
+        SectionGuard.entry = '';      // 恢复的是一条新机会：允许重新遮挡
+        communitySectionSync();
+    });
+}
+
+/* 真实手选：只有分区单选上的 click 与选择类按键才算；脚本自己补的 section=all 不算。
+ * 分类（多选）不写进手选记忆——它由 URL 承载，且默认 All 不得抹掉它。 */
+function sectionWatchInteractions() {
+    if (sectionWatchInteractions.done) return;
+    sectionWatchInteractions.done = true;
+
+    const keyNow = () => sectionCommunityKey(sectionLivePath() || '');
+
+    const onPick = (ev) => {
         try {
             const target = ev && ev.target;
             if (!target || typeof target.closest !== 'function') return;
             let group = null;
             try { group = target.closest('[role="radiogroup"]'); } catch (e) { group = null; }
             if (!group || !sectionIsSectionsGroup(group)) return;
-            const path = sectionLivePath();
-            if (!path) return;
-            CommunitySectionState.userChosen.add(path);
-            sectionStop();
-            sectionStatus('user-choice', '用户手动操作过分区组，本条路径不再改写', path);
+            const key = keyNow();
+            if (!key) return;
+            /* 点分区 = 自己的语义，顺手作废之前可能挂着的「清空筛选」标记 */
+            CommunitySectionState.filterTouchKey = '';
+            const value = String((ev.target.getAttribute && ev.target.getAttribute('value')) || '');
+            if (ev.type === 'keydown') {
+                /* 方向键/Home/End/Enter/Space 会改变 Radix 选中项，但此时还读不到目标值：
+                 * 先记为「手选、值未知」（''），下一轮若 URL 出现非 all 的 section 会被更正。 */
+                if (!/^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|Enter| )$/.test(String(ev.key || ''))) return;
+                sectionManualSet(key, sectionManualGet(key) || '');
+                sectionStop();
+                sectionGuardRelease('manual-key');
+                sectionStatus('manual', '键盘操作过分区组，本条路径不再改写', sectionLivePath() || '');
+                return;
+            }
+            if (value === 'all') {
+                // 选 All = 回到默认：清掉手选记忆，让默认逻辑生效
+                sectionManualClear(key);
+                sectionStatus('default', '用户选择了 All，恢复默认', sectionLivePath() || '');
+            } else {
+                sectionManualSet(key, value);
+                sectionStop();
+                sectionGuardRelease('manual-click');
+                sectionStatus('manual', '用户手动选择了分区，本条路径不再改写', sectionLivePath() || '');
+            }
         } catch (e) {
             sectionStop();   // 卸载中的事件回调：就地停掉
+            sectionGuardRelease('unload');
         }
     };
-    document.addEventListener('click', onUserPick, true);
-    document.addEventListener('keydown', onUserPick, true);
+
+    /* 筛选区交互：只用来识别「清空筛选」。分区组本身也在筛选区里，但分区单选有自己的语义
+     * （见 onPick），绝不能把「点分区」当成「清空筛选」，否则手选会被立刻清掉。 */
+    const onFilter = (ev) => {
+        try {
+            const target = ev && ev.target;
+            if (!target || typeof target.closest !== 'function') return;
+            let inFilters = null;
+            try { inFilters = target.closest(SECTION_FILTER_SELECTOR); } catch (e) { inFilters = null; }
+            if (!inFilters) return;
+            let inRadios = null;
+            try { inRadios = target.closest('[role="radiogroup"]'); } catch (e) { inRadios = null; }
+            if (inRadios) return;
+            const key = keyNow();
+            if (!key) return;
+            CommunitySectionState.filterTouchKey = key;
+        } catch (e) { /* 卸载中 */ }
+    };
+
+    document.addEventListener('click', onPick, true);
+    document.addEventListener('keydown', onPick, true);
+    document.addEventListener('click', onFilter, true);
 }
 
 /* =============================================================================
@@ -4248,6 +5177,22 @@ function registerMenu() {
 }
 
 /* SPA 路由变化：history 劫持 + popstate + hashchange + 低频兜底（只建一次） */
+/* 真路径变化时同步处理「默认分区 All」的遮挡：只做纯 URL 判断，不读 DOM、不做扫描。
+ * 站点在 pushState 之后立刻替换 <main>，等 tick（setTimeout 0）再挂遮挡会露出旧列表的可见帧；
+ * 这里在站点的路由 effect 之前就把遮挡挂上/撤掉。查询串变化（同一 pathname）一律不碰。 */
+function sectionGuardOnPathChange(before, after) {
+    if (!(State.site && State.site.id === 'thunderstore')) return;
+    if (!after || before === after) return;
+    if (typeof sectionTargetPath !== 'function') return;
+    const path = sectionTargetPath(after);
+    if (!path) { sectionGuardRelease('nav-route'); return; }
+    let parsed = null;
+    try { parsed = sectionParseSearch(location.search || ''); } catch (e) { parsed = null; }
+    if (!parsed || parsed.section !== null) { sectionGuardRelease('nav-route'); return; }
+    if (sectionManualGet(sectionCommunityKey(path)) !== null) { sectionGuardRelease('nav-route'); return; }
+    sectionGuardInstall('nav', sectionIdentity(path));
+}
+
 function watchUrl() {
     if (watchUrl.started) return;
     watchUrl.started = true;
@@ -4256,6 +5201,8 @@ function watchUrl() {
         if (location.href === last) return;
         last = location.href;
         onLocationChange();
+        /* 手选偏好先跑：消费交互、按需恢复；随后默认模块才决定是否补 All */
+        communityPrefsOnUrlChange();
         // 社区/作者列表默认分区（独立于汉化开关，按 URL 自行判定）
         communitySectionSync();
     };
@@ -4263,7 +5210,12 @@ function watchUrl() {
         const orig = history[fn];
         if (typeof orig !== 'function') continue;
         history[fn] = function () {
+            const before = location.pathname;
             const ret = orig.apply(this, arguments);
+            /* 手选偏好先按「具体页面」交接（主页 ↔ 作者页），再决定是否遮挡：
+             * 否则同社区主页的真实手选会让遮挡判定跳过，作者页第一档列表会先露一帧。 */
+            try { communityPrefsOnRoute(); } catch (e) { /* 模块未提供 */ }
+            try { sectionGuardOnPathChange(before, location.pathname); } catch (e) { /* 模块未提供 */ }
             setTimeout(tick, 0);
             return ret;
         };
@@ -4281,6 +5233,8 @@ function watchUrl() {
     State.page = State.site ? currentPage(State.site) : null;
     if (State.site) {
         cleanupBoot(State.site);
+        /* 真实手选偏好先于默认 All 判定：命中就恢复并标记手选，默认模块不会再改写 */
+        communityPrefsBoot();
         communitySectionBoot();
         const ok = boot();
         if (!ok) return;
@@ -4292,6 +5246,7 @@ function watchUrl() {
     try {
         API.ads = cleanupStatus;
         API.section = communitySectionStatus;
+        API.prefs = communityPrefsStatus;
         API.detect = detectCompatibilityStatus;
         API.setCleanupEnabled = setCleanupEnabled;
         API.setDetectCompatEnabled = setDetectCompatEnabled;

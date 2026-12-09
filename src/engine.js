@@ -18,6 +18,8 @@ const CONFIG = {
     SKIP_TAGS: ['SCRIPT', 'STYLE', 'NOSCRIPT', 'CODE', 'PRE', 'KBD',
         'TEXTAREA', 'SVG', 'CANVAS', 'TEMPLATE', 'IFRAME'],
     DEBOUNCE: 80,
+    // 依赖「父容器完整文本」才能判定的条目：文本/属性就地改写时按最近的上下文容器补一次
+    CONTEXT_SELECTOR: '.package-count, .result-count, .tabs-item, .page-header__heading',
     CJK: /[\u4e00-\u9fff\u3040-\u30ff]/,
 };
 
@@ -39,6 +41,7 @@ const State = {
     enabled: true,
     writing: false,
     stats: { nodes: 0, attrs: 0 },
+    bodyScanned: false,          // 解析期已整棵扫过 body：DOMContentLoaded 兜底不再重复扫描
 };
 
 /* ------------------------------------------------------------------ 词条装配 */
@@ -487,13 +490,25 @@ function translateHeaderNamePrefix(root) {
 
 /* 统计文案常由数字节点和 React 注释拆开的文本组成。
  * 只在完整计数容器匹配时翻译分隔词，保留数字及其 DOM 结构。 */
+/* 增量翻译的候选集合：root 自身 + 子孙元素。
+ * scanRoot 的 querySelectorAll 不含 root 自己，而动态插入的节点往往就是「容器/控件本身」
+ * （p.package-count 的一个计数节点、带 aria-label 的按钮），漏掉 root 会永远翻不到。 */
+function elementDescendants(root) {
+    const out = [];
+    if (root && root.nodeType === 1) out.push(root);
+    if (root && root.querySelectorAll) {
+        for (const el of root.querySelectorAll('*')) out.push(el);
+    }
+    return out;
+}
+
 function translateSplitResultCounter(root) {
     if (!root || !root.querySelectorAll) return;
     // 区间形态 1-20 of 868 results；末页 / 仅一条时不带区间：1 of 1 result、21 of 21 results
     const resultRe = /^[\d,]+(?:\s*-\s*[\d,]+)? of [\d,]+ results?$/i;
     const doc = root.ownerDocument || root;
 
-    for (const el of root.querySelectorAll('*')) {
+    for (const el of elementDescendants(root)) {
         if (isIgnored(el) || !resultRe.test(normalize(el.textContent || ''))) continue;
         let nestedMatch = false;
         for (const child of el.children) {
@@ -545,7 +560,7 @@ function translateSplitPackageListingSummary(root) {
     const summaryRe = /^(?:The package is listed in|软件包已发布到)\s+[\d,]+\s+(?:communities|community|个社区)\s*[:：]\s*$/i;
     const doc = root.ownerDocument || root;
 
-    for (const el of root.querySelectorAll('*')) {
+    for (const el of elementDescendants(root)) {
         if (isIgnored(el) || !summaryRe.test(normalize(el.textContent || ''))) continue;
         let nestedMatch = false;
         for (const child of el.children) {
@@ -581,7 +596,7 @@ function translateSplitRequiredCounter(root) {
     const requiredRe = /^(?:Required|必需依赖)\s*\(\s*[\d,]+\s*\)$/i;
     const doc = root.ownerDocument || root;
 
-    for (const el of root.querySelectorAll('*')) {
+    for (const el of elementDescendants(root)) {
         if (isIgnored(el) || !requiredRe.test(normalize(el.textContent || ''))) continue;
         let nestedMatch = false;
         for (const child of el.children) {
@@ -640,6 +655,8 @@ function scanRoot(root) {
         batch.push(n);
         n = walker.nextNode();
     }
+    /* 动态插入的节点可能自己就带 placeholder / title / aria-label：querySelectorAll 不含 root 自身 */
+    if (root.nodeType === 1 && !isIgnored(root)) translateAttributes(root);
     translateHeaderNamePrefix(root);
     for (const node of batch) translateTextNode(node);
     translateSplitResultCounter(root);
@@ -665,23 +682,95 @@ function schedule() {
     }, CONFIG.DEBOUNCE);
 }
 
+/* Incremental translation for freshly parsed/inserted nodes.
+ * This is what makes the first paint already Chinese: no DOMContentLoaded wait, no 80ms debounce.
+ * Cost is proportional to the changed subtree; translation is idempotent, so React hydration
+ * writing English back simply gets translated again on the next batch (no self-feeding loop). */
+function translateSubtree(node) {
+    if (!node) return;
+    if (node.nodeType === 3) { translateTextNode(node); return; }
+    if (node.nodeType !== 1) return;
+    if (isIgnored(node)) return;
+    scanRoot(node);
+    /* Whole body already scanned: the DOMContentLoaded fallback can skip the full pass. */
+    try {
+        if (document.body && (node === document.body || node.contains(document.body))) State.bodyScanned = true;
+    } catch (e) { /* cross-document node */ }
+}
+
+/* Context containers: these entries need the full parent text to decide
+ * (split result counter / required counter / listing summary / page-header author prefix). */
+function translateContext(el) {
+    if (!el || el.nodeType !== 1 || isIgnored(el)) return;
+    translateSplitResultCounter(el);
+    translateSplitRequiredCounter(el);
+    translateSplitPackageListingSummary(el);
+    translateHeaderNamePrefix(el);
+}
+
 function startObserver() {
-    if (State.observer || !document.body) return;
+    if (State.observer) return;
     State.observer = new MutationObserver((records) => {
-        if (State.writing) return;
+        if (!State.enabled) return;
+        const nodes = [];
+        const attrs = [];
         for (const r of records) {
-            if (r.type === 'characterData') { schedule(); return; }
-            if (r.type === 'attributes') { schedule(); return; }
-            if (r.addedNodes && r.addedNodes.length) { schedule(); return; }
+            if (r.type === 'characterData') { nodes.push(r.target); continue; }
+            if (r.type === 'attributes') { attrs.push(r.target); continue; }
+            if (r.addedNodes && r.addedNodes.length) {
+                for (const n of r.addedNodes) nodes.push(n);
+            }
         }
+        if (!nodes.length && !attrs.length) return;
+        /* Same batch containing an ancestor (e.g. body plus its children): scan the ancestor once. */
+        const inBatch = new Set(nodes);
+        for (const n of nodes) {
+            let skip = false;
+            let up = n.parentNode;
+            while (up) {
+                if (inBatch.has(up)) { skip = true; break; }
+                up = up.parentNode;
+            }
+            if (!skip) translateSubtree(n);
+        }
+        /* In-place rewrites inside an existing container: top up the nearest context container. */
+        for (const n of nodes) {
+            const host = n.nodeType === 1 ? n : n.parentElement;
+            let ctx = null;
+            try { ctx = host && host.closest ? host.closest(CONFIG.CONTEXT_SELECTOR) : null; } catch (e) { ctx = null; }
+            if (ctx) translateContext(ctx);
+        }
+        for (const el of attrs) {
+            if (!el || el.nodeType !== 1 || isIgnored(el)) continue;
+            translateAttributes(el);
+        }
+        /* Very large batches (whole-tree swaps) get one debounced full pass as a safety net. */
+        if (nodes.length > 240) schedule();
     });
-    State.observer.observe(document.body, {
-        childList: true,
-        subtree: true,
-        characterData: true,
-        attributes: true,
-        attributeFilter: CONFIG.ATTRS,
-    });
+    try {
+        // document level: at document-start body does not exist yet, but html/head/body insertions are seen
+        State.observer.observe(document, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+            attributes: true,
+            attributeFilter: CONFIG.ATTRS,
+        });
+    } catch (e) {
+        /* Old engines cannot observe Document: fall back to body + debounce (previous behaviour). */
+        State.observer = null;
+        if (!document.body) return;
+        State.observer = new MutationObserver((records) => {
+            if (State.enabled && records.length) schedule();
+        });
+        State.observer.observe(document.body, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+            attributes: true,
+            attributeFilter: CONFIG.ATTRS,
+        });
+    }
 }
 
 function stopObserver() {
@@ -760,13 +849,17 @@ function boot() {
     State.page = currentPage(State.site);
     buildDict(State.site, State.page);
 
+    /* Start during parsing: document-level observer + in-place translation of new nodes
+     * (no DOMContentLoaded wait, no 80ms debounce). At document-start body may not exist yet. */
+    startObserver();
     if (document.body) {
         if (State.enabled) scanRoot(document.body);
-        startObserver();
     } else {
+        // Safety net: one full pass when parsing finishes (already translated nodes are idempotent).
         document.addEventListener('DOMContentLoaded', () => {
-            if (State.enabled) scanRoot(document.body);
-            startObserver();
+            if (!State.enabled || !document.body) return;
+            if (State.bodyScanned) return;        // parsing already scanned the whole body
+            scanRoot(document.body);
         }, { once: true });
     }
     return true;

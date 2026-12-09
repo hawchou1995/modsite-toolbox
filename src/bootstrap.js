@@ -181,6 +181,22 @@ function registerMenu() {
 }
 
 /* SPA 路由变化：history 劫持 + popstate + hashchange + 低频兜底（只建一次） */
+/* 真路径变化时同步处理「默认分区 All」的遮挡：只做纯 URL 判断，不读 DOM、不做扫描。
+ * 站点在 pushState 之后立刻替换 <main>，等 tick（setTimeout 0）再挂遮挡会露出旧列表的可见帧；
+ * 这里在站点的路由 effect 之前就把遮挡挂上/撤掉。查询串变化（同一 pathname）一律不碰。 */
+function sectionGuardOnPathChange(before, after) {
+    if (!(State.site && State.site.id === 'thunderstore')) return;
+    if (!after || before === after) return;
+    if (typeof sectionTargetPath !== 'function') return;
+    const path = sectionTargetPath(after);
+    if (!path) { sectionGuardRelease('nav-route'); return; }
+    let parsed = null;
+    try { parsed = sectionParseSearch(location.search || ''); } catch (e) { parsed = null; }
+    if (!parsed || parsed.section !== null) { sectionGuardRelease('nav-route'); return; }
+    if (sectionManualGet(sectionCommunityKey(path)) !== null) { sectionGuardRelease('nav-route'); return; }
+    sectionGuardInstall('nav', sectionIdentity(path));
+}
+
 function watchUrl() {
     if (watchUrl.started) return;
     watchUrl.started = true;
@@ -189,6 +205,8 @@ function watchUrl() {
         if (location.href === last) return;
         last = location.href;
         onLocationChange();
+        /* 手选偏好先跑：消费交互、按需恢复；随后默认模块才决定是否补 All */
+        communityPrefsOnUrlChange();
         // 社区/作者列表默认分区（独立于汉化开关，按 URL 自行判定）
         communitySectionSync();
     };
@@ -196,7 +214,12 @@ function watchUrl() {
         const orig = history[fn];
         if (typeof orig !== 'function') continue;
         history[fn] = function () {
+            const before = location.pathname;
             const ret = orig.apply(this, arguments);
+            /* 手选偏好先按「具体页面」交接（主页 ↔ 作者页），再决定是否遮挡：
+             * 否则同社区主页的真实手选会让遮挡判定跳过，作者页第一档列表会先露一帧。 */
+            try { communityPrefsOnRoute(); } catch (e) { /* 模块未提供 */ }
+            try { sectionGuardOnPathChange(before, location.pathname); } catch (e) { /* 模块未提供 */ }
             setTimeout(tick, 0);
             return ret;
         };
@@ -214,6 +237,8 @@ function watchUrl() {
     State.page = State.site ? currentPage(State.site) : null;
     if (State.site) {
         cleanupBoot(State.site);
+        /* 真实手选偏好先于默认 All 判定：命中就恢复并标记手选，默认模块不会再改写 */
+        communityPrefsBoot();
         communitySectionBoot();
         const ok = boot();
         if (!ok) return;
@@ -225,6 +250,7 @@ function watchUrl() {
     try {
         API.ads = cleanupStatus;
         API.section = communitySectionStatus;
+        API.prefs = communityPrefsStatus;
         API.detect = detectCompatibilityStatus;
         API.setCleanupEnabled = setCleanupEnabled;
         API.setDetectCompatEnabled = setDetectCompatEnabled;

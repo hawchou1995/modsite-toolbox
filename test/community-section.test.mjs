@@ -1,13 +1,17 @@
 /* community-section.test.mjs —— Thunderstore 社区/作者列表默认分区 = All（jsdom，真实 DOM + 真实 MutationObserver）
  *
  * 覆盖：
- *   · 冷启动：社区首页 /c/<社区>/ 与作者列表 /c/<社区>/p/<作者>/ → 一次 replace（只追加 section=all）
- *   · 其它查询值（含重复键）与 hash 逐字保留；显式 section（含空值/重复项/编码键）一律不动
- *   · 已 All、无分区组、包详情、404 形状、其它站点：不导航；无分区页到预算即停（不无限轮询）
- *   · SPA 跨路径；旧 DOM 竞态（canonical 不匹配时等待新树，含「旧树里 All 已选中」的负例）；
- *     手选保护与前进后退；不写 history.pushState/replaceState
+ *   · 冷启动：/c/<社区>/ 与 /c/<社区>/p/<作者>/ 一次 replace（只追加 section=all）
+ *   · 闪烁遮挡：解析期就挂条件 CSS（计数 / 列表 / 空态 / 被选中的非 All 分区标签），
+ *     解析期直接判定（不等 DCL 与静默期），有界解除（already-all / 显式 / 手选 / 无分区 / 超时 /
+ *     切路由 / pagehide / bfcache / 导航兜底）
+ *   · 手选记忆：真实手选（含手选回第一档、键盘）按社区保留；脚本补的 section=all 不算手选；
+ *     选 All 或清空筛选恢复默认；跨社区不串；返回裸 URL 不会被永久钉死
+ *   · 分类（includedCategories / excludedCategories 多选）不被默认 All 抹掉；显式 section 优先
+ *   · 包详情 / /packages / 其它站点 / 旧 DOM 竞态 / 幂等 / 不写 history
  *
- * 夹具按 2026-12-07 实测 SSR 结构抄录（Radix radio-group：button[role="radio"] + 隐藏 input）。
+ * 夹具按 2026-12-07 实测 SSR 结构抄录（Radix radio-group：button[role="radio"] + 隐藏 input；
+ * 侧栏与 drawer 各一份分区组；计数在 .package-search__results 的 <p class="package-count"> 里）。
  */
 
 import { readFileSync } from 'node:fs';
@@ -44,6 +48,9 @@ const VALHEIM_SECTIONS = [
     { value: '017857cf-8020-4e6a-fe2f-8622b6241886', label: 'Modpacks' },
 ];
 
+const GTFO_EXCLUDING_AI = '01a1bcb5-f7fc-71bd-2ea9-171a774865a5';
+const GTFO_RUNDOWNS = '01a1bcb5-f81f-f123-0b31-201918c496e2';
+
 function allChecked(list) {
     return list.map((o) => ({ value: o.value, label: o.label, checked: o.value === 'all' }));
 }
@@ -61,20 +68,45 @@ function radios(list) {
     }).join('');
 }
 
-/* 与实机一致：Sections 单选组在 <details><summary>Sections</summary> 里 */
-function filtersMarkup(sections) {
+/* 与实机一致：分区单选组在 <details><summary>Sections</summary> 里；侧栏与 drawer 各一份 */
+function filtersMarkup(sections, copy) {
     if (!sections) return '';
-    return '<div class="package-search__filters"><details class="collapsible" open="">' +
+    const cls = copy === 'drawer' ? 'package-search__filters package-search__filters--drawer' : 'package-search__filters';
+    return '<div class="' + cls + '" data-copy="' + (copy || 'sidebar') + '">' +
+        '<details class="collapsible" open="">' +
         '<summary class="button button--variant--secondary collapsible__header">Sections</summary>' +
         '<div class="collapsible__content"><div role="radiogroup" aria-required="false" dir="ltr"' +
-        ' class="radio-group" tabindex="-1">' + radios(sections) + '</div></div></details></div>';
+        ' class="radio-group" tabindex="-1">' + radios(sections) + '</div></div></details>' +
+        '<details class="collapsible"><summary class="collapsible__header">Categories</summary>' +
+        '<ol class="checkbox-list"><li><label class="checkbox-list__label"><span>Weapons</span></label></li></ol>' +
+        '</details></div>';
+}
+
+function shellMarkup(opts) {
+    const o = opts || {};
+    if (!o.shell) return '';
+    if (o.noResult) {
+        return '<div class="package-search__search-params"><div class="package-search__results">' +
+            '<p class="package-count"><b>0 </b> of <b>0</b> results</p></div></div>' +
+            '<div class="package-search__packages"><div class="no-result">No packages found</div></div>';
+    }
+    const cards = (o.cards || 2);
+    let grid = '';
+    for (let i = 0; i < cards; i++) {
+        grid += '<div class="card-package"><a class="card-package__media" href="/c/gtfo/p/BepInEx/Pack' + i + '/">P' + i + '</a></div>';
+    }
+    return '<div class="package-search__search-params"><div class="package-search__results">' +
+        '<p class="package-count"><b>1-20 </b> of <b>750</b> result<!-- -->s</p></div></div>' +
+        '<div class="package-search__packages"><div class="package-search__grid">' + grid + '</div></div>';
 }
 
 function bodyMarkup(opts) {
     const o = opts || {};
+    const copies = o.sections
+        ? filtersMarkup(o.sections, 'sidebar') + filtersMarkup(o.sections, 'drawer')
+        : '';
     return '<header aria-label="Header"><a class="link" href="/">Thunderstore</a></header>' +
-        '<main><div class="package-search">' + filtersMarkup(o.sections) +
-        '<div class="package-card"><a class="package-card__name" href="/c/gtfo/p/BepInEx/">BepInEx</a></div>' +
+        '<main><div class="package-search">' + copies + shellMarkup(o) +
         '</div></main>';
 }
 
@@ -94,7 +126,7 @@ let passed = 0;
 let liveEnvs = [];
 const failures = [];
 
-function boot(opts) {
+function makeEnv(opts) {
     const o = opts || {};
     const nav = [];
     const vc = new VirtualConsole();
@@ -102,38 +134,65 @@ function boot(opts) {
         const msg = String((e && e.message) || e);      // jsdom 不做真导航，只记录「发起过一次导航」
         if (msg.indexOf('navigation') !== -1) nav.push(msg);
     });
-    const dom = new JSDOM(htmlPage(o), {
+    const dom = new JSDOM(o.parse ? '<!DOCTYPE html><html><head>' + headMarkup(o) + '</head><body></body></html>' : htmlPage(o), {
         url: o.url,
         runScripts: 'outside-only',
         pretendToBeVisual: true,
         virtualConsole: vc,
     });
-    if (o.budget) dom.window.__MODS_ZH_SECTION_BUDGET_MS__ = o.budget;
-    dom.window.eval(CODE);
-    const env = { dom, w: dom.window, d: dom.window.document, nav };
+    const w = dom.window;
+    if (o.budget) w.__MODS_ZH_SECTION_BUDGET_MS__ = o.budget;
+    if (o.guardTtl) w.__MODS_ZH_SECTION_GUARD_TTL_MS__ = o.guardTtl;
+    if (o.guardNav) w.__MODS_ZH_SECTION_GUARD_NAV_MS__ = o.guardNav;
+    w.eval(CODE);
+    const env = { dom, w, d: w.document, nav };
     liveEnvs.push(env);
     return env;
 }
 
-/** 只换路由与页面（body 元素本身保留，观察者不失效）：模拟 SPA 渲染完成后的新树 */
+/** 整页解析后再执行脚本（等价于「DOM 已就绪」的场景） */
+function boot(opts) {
+    return makeEnv(opts);
+}
+
+/** document-start：先执行脚本（body 为空），再注入解析结果 —— 用来验证解析期遮挡与早判定 */
+function bootParse(opts) {
+    const env = makeEnv(Object.assign({}, opts, { parse: true }));
+    return env;
+}
+
+function inject(env, opts) {
+    env.d.body.innerHTML = bodyMarkup(opts);
+}
+
+/** 只换路由与页面（body 元素本身保留）：模拟 SPA 渲染完成后的新树 */
 function render(env, opts) {
     env.d.head.innerHTML = headMarkup(opts);
     env.d.body.innerHTML = bodyMarkup(opts);
 }
 
 /**
- * SPA 跳转：先 pushState（触发本脚本的 tick），再渲染新树。
+ * SPA 跳转：先 pushState（触发脚本 tick），再渲染新树。
  * renderAfterMs > 0 时故意制造「URL 已变、DOM 还是旧树」的竞态。
  */
 async function navigate(env, opts, renderAfterMs) {
     env.w.history.pushState(opts.state || { key: 'k' + Math.random().toString(36).slice(2), idx: 1 }, '', opts.url);
     if (!renderAfterMs) render(env, opts);
     env.w.dispatchEvent(new env.w.PopStateEvent('popstate'));
-    await wait(renderAfterMs ? renderAfterMs : 220);
+    await wait(renderAfterMs ? renderAfterMs : 240);
     if (renderAfterMs) {
         render(env, opts);
-        await wait(500);
+        await wait(520);
     }
+}
+
+async function until(fn, ms) {
+    const end = Date.now() + (ms || 400);
+    while (Date.now() < end) {
+        if (fn()) return true;
+        await wait(5);
+    }
+    return fn();
 }
 
 async function test(name, fn) {
@@ -150,176 +209,357 @@ function status(env) {
     return env.w.__MODS_ZH__.section();
 }
 
-console.log('[jsdom · Thunderstore 默认分区 All]');
+function guardOn(env) {
+    return env.d.documentElement.hasAttribute('data-modszh-section-guard');
+}
 
-await test('冷启动社区页：无 section 参数 → 一次 replace，只追加 section=all', async () => {
-    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS });
+function guardStyle(env) {
+    return env.d.querySelector('style#mods-zh-section-guard');
+}
+
+console.log('[jsdom · Thunderstore 默认分区 All + 解析期遮挡]');
+
+/* ---------------- 遮挡（闪烁） ---------------- */
+
+await test('解析期：body 还没内容时就挂上条件遮挡，只隐藏计数/列表/空态/被选中的非 All 标签', async () => {
+    const env = bootParse({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/' });
+    assert.strictEqual(guardOn(env), true, 'document-start 就该有遮挡属性');
+    const style = guardStyle(env);
+    assert.ok(style, '缺少遮挡样式表');
+    const css = style.textContent;
+    assert.ok(css.includes('html[data-modszh-section-guard] .package-search__results'), '缺计数规则');
+    assert.ok(css.includes('.package-search__packages'), '缺列表规则');
+    assert.ok(css.includes('.no-result'), '缺空态规则');
+    assert.ok(css.includes('label.radio-group__label--selected:not(:has(input[value="all"]))'), '缺错误分区标签规则');
+    assert.ok(css.includes('visibility:hidden'), '必须用 visibility 隐藏（保布局）');
+    assert.ok(!css.includes('display:none'), '不得用 display:none 改变布局');
+    assert.ok(!/body\s*\{|\*\s*\{|\.layout\s*\{|header\s*\{/.test(css), '不得整页/头部遮挡');
+    assert.strictEqual(status(env).guard.applied, true);
+});
+
+await test('解析期判定不等 DCL/静默期：分区组一出现就发起 replace，遮挡继续到导航', async () => {
+    const env = bootParse({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/' });
+    // 把文档强制成「解析中」：此时观察者走快路径（直接判定），不排 160ms 静默
+    Object.defineProperty(env.d, 'readyState', { get: () => 'loading', configurable: true });
+    const t0 = Date.now();
+    inject(env, { sections: GTFO_SECTIONS, shell: true });
+    const ok = await until(() => env.nav.length === 1, 120);
+    const cost = Date.now() - t0;
+    assert.ok(ok, '解析期应在 120ms 内发起导航（实际 ' + env.nav.length + ' 次）');
+    assert.ok(cost < 120, '不应等待 DCL/静默期，实际耗时 ' + cost + 'ms');
+    assert.strictEqual(status(env).target, '/c/gtfo/?section=all');
+    assert.strictEqual(guardOn(env), true, '导航途中必须继续遮挡');
+    assert.strictEqual(status(env).guard.reason, 'navigating');
+});
+
+await test('旧状态帧：错误分区（侧栏 + drawer）与计数/列表都在 DOM 里，但被条件遮挡', async () => {
+    const env = bootParse({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/' });
+    inject(env, { sections: GTFO_SECTIONS, shell: true });
+    await until(() => env.nav.length === 1, 400);
+    const selected = env.d.querySelectorAll('label.radio-group__label--selected');
+    assert.strictEqual(selected.length, 2, '侧栏与 drawer 各一个选中标签，实际 ' + selected.length);
+    for (const label of selected) {
+        assert.ok(label.querySelector('input[value="all"]') === null, '选中项不是 All，应被遮挡规则命中');
+        assert.strictEqual(label.isConnected, true, '不得删除站点节点');
+    }
+    assert.ok(env.d.querySelector('.package-search__results'), '计数节点应保留');
+    assert.ok(env.d.querySelector('.package-search__packages'), '列表节点应保留');
+    assert.strictEqual(guardOn(env), true);
+});
+
+await test('遮挡有界：发起 replace 后即使导航没完成，也在兜底上限解除', async () => {
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true, guardNav: 120 });
+    assert.strictEqual(status(env).section, 'applied');
+    assert.strictEqual(guardOn(env), true, '刚发起导航时应遮挡');
+    await wait(400);
+    assert.strictEqual(guardOn(env), false, '超过兜底上限必须解除遮挡');
+    assert.strictEqual(guardStyle(env), null, '样式表也要撤掉');
+});
+
+await test('遮挡有界：等待判定超时（无可判定分区组）也在 TTL 解除', async () => {
+    const env = bootParse({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', guardTtl: 150, budget: 3000 });
+    assert.strictEqual(guardOn(env), true);
+    await wait(420);
+    assert.strictEqual(guardOn(env), false, 'TTL 到点必须解除');
+    assert.strictEqual(env.nav.length, 0);
+});
+
+await test('已经是 All / 显式分区 / 无分区：一开始就不遮挡（不会藏住正确状态）', async () => {
+    const cases = [
+        { url: 'https://thunderstore.io/c/gtfo/?section=all', sections: allChecked(GTFO_SECTIONS), shell: true, expect: 'already-all' },
+        { url: 'https://thunderstore.io/c/gtfo/?section=' + GTFO_RUNDOWNS, sections: GTFO_SECTIONS, shell: true, expect: 'explicit' },
+        { url: 'https://thunderstore.io/c/gtfo/', sections: null, shell: true, expect: 'no-sections' },
+    ];
+    for (const c of cases) {
+        const env = boot({ url: c.url, canonical: 'https://thunderstore.io/c/gtfo/', sections: c.sections, shell: c.shell });
+        assert.strictEqual(status(env).section, c.expect, c.url + ' 期望 ' + c.expect + '，实际 ' + status(env).section);
+        assert.strictEqual(guardOn(env), false, c.url + ' 不应遮挡');
+        assert.strictEqual(env.nav.length, 0, c.url + ' 不应导航');
+    }
+});
+
+await test('切路由 / pagehide / bfcache 都解除遮挡', async () => {
+    // 1) SPA 切到非目标路由
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true, guardNav: 5000 });
+    assert.strictEqual(guardOn(env), true);
+    await navigate(env, { url: '/communities/', canonical: 'https://thunderstore.io/communities/', sections: GTFO_SECTIONS, shell: true });
+    assert.strictEqual(guardOn(env), false, '切到非目标路由应解除');
+    // 2) pagehide
+    const env2 = bootParse({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', guardTtl: 5000 });
+    assert.strictEqual(guardOn(env2), true);
+    env2.w.dispatchEvent(new env2.w.PageTransitionEvent('pagehide', { persisted: true }));
+    assert.strictEqual(guardOn(env2), false, 'pagehide 必须解除');
+    assert.strictEqual(guardStyle(env2), null);
+    // 3) bfcache 恢复：解除后按当前 URL 重新判定
+    const env3 = bootParse({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', guardTtl: 5000 });
+    assert.strictEqual(guardOn(env3), true);
+    env3.w.dispatchEvent(new env3.w.PageTransitionEvent('pageshow', { persisted: true }));
+    assert.strictEqual(guardOn(env3), true, '恢复后仍在「要改写」的路径上，应重新遮挡');
+    inject(env3, { sections: GTFO_SECTIONS, shell: true });
+    assert.ok(await until(() => env3.nav.length === 1, 600), '恢复后应重新判定并导航');
+});
+
+/* ---------------- 基本行为（回归） ---------------- */
+
+await test('冷启动社区页：无 section → 一次 replace，只追加 section=all', async () => {
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true });
     const st = status(env);
-    assert.strictEqual(st.section, 'applied', '状态应为 applied，实际 ' + st.section + ' / ' + st.reason);
-    assert.strictEqual(st.target, '/c/gtfo/?section=all', '目标 URL 不对：' + st.target);
-    assert.strictEqual(env.nav.length, 1, '应恰好发起 1 次导航，实际 ' + env.nav.length);
-    // 没有伪造 URL：jsdom 里导航未实现，location 必须保持原样
+    assert.strictEqual(st.section, 'applied', '状态 ' + st.section + ' / ' + st.reason);
+    assert.strictEqual(st.target, '/c/gtfo/?section=all');
+    assert.strictEqual(env.nav.length, 1);
     assert.strictEqual(env.w.location.pathname, '/c/gtfo/');
     assert.strictEqual(env.w.location.search, '');
 });
 
-await test('冷启动作者列表：/c/<社区>/p/<作者>/ → 一次 replace', async () => {
-    const url = 'https://thunderstore.io/c/riskofrain2/p/xiaoyao/';
-    const env = boot({ url, canonical: url, sections: ROR2_SECTIONS });
-    const st = status(env);
-    assert.strictEqual(st.section, 'applied', '状态 ' + st.section + ' / ' + st.reason);
-    assert.strictEqual(st.target, '/c/riskofrain2/p/xiaoyao/?section=all');
-    assert.strictEqual(env.nav.length, 1);
+await test('冷启动作者列表 + 无尾斜杠路径', async () => {
+    const url = 'https://thunderstore.io/c/riskofrain2/p/Kaldea/';
+    const env = boot({ url, canonical: url, sections: ROR2_SECTIONS, shell: true });
+    assert.strictEqual(status(env).section, 'applied', status(env).reason);
+    assert.strictEqual(status(env).target, '/c/riskofrain2/p/Kaldea/?section=all');
+    const env2 = boot({ url: 'https://thunderstore.io/c/gtfo', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true });
+    assert.strictEqual(status(env2).target, '/c/gtfo?section=all');
 });
 
-await test('无尾斜杠的社区路径同样生效', async () => {
-    const env = boot({ url: 'https://thunderstore.io/c/gtfo', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS });
+await test('分类（多选）不被默认 All 抹掉：includedCategories 原样保留', async () => {
+    const url = 'https://thunderstore.io/c/gtfo/?includedCategories=3031&includedCategories=3032&page=2#mods';
+    const env = boot({ url, canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true });
     const st = status(env);
-    assert.strictEqual(st.section, 'applied', '状态 ' + st.section + ' / ' + st.reason);
-    assert.strictEqual(st.target, '/c/gtfo?section=all');
+    assert.strictEqual(st.section, 'applied', st.reason);
+    assert.strictEqual(st.target, '/c/gtfo/?includedCategories=3031&includedCategories=3032&page=2&section=all#mods');
 });
 
-await test('其它查询值与 hash 逐字保留（含重复键）', async () => {
-    const url = 'https://thunderstore.io/c/gtfo/?includedCategories=abc&a=1&a=2#mods';
-    const env = boot({ url, canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS });
-    const st = status(env);
-    assert.strictEqual(st.section, 'applied', '状态 ' + st.section + ' / ' + st.reason);
-    assert.strictEqual(st.target, '/c/gtfo/?includedCategories=abc&a=1&a=2&section=all#mods');
-    assert.strictEqual(env.nav.length, 1);
+await test('分类 + 显式分区：显式优先，不动也不遮挡', async () => {
+    const url = 'https://thunderstore.io/c/gtfo/?includedCategories=3031&section=' + GTFO_RUNDOWNS;
+    const env = boot({ url, canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true });
+    assert.strictEqual(status(env).section, 'explicit');
+    assert.strictEqual(env.nav.length, 0);
+    assert.strictEqual(guardOn(env), false);
 });
 
-await test('显式 section（all / uuid / 空值 / 重复项 / 编码键）一律不动', async () => {
+await test('显式 section 的各种形态：uuid / 空值 / 重复项 / 编码键', async () => {
     const cases = [
-        { url: 'https://thunderstore.io/c/gtfo/?section=all', sections: allChecked(GTFO_SECTIONS) },
-        { url: 'https://thunderstore.io/c/gtfo/?section=01a1bcb5-f7fc-71bd-2ea9-171a774865a5', sections: GTFO_SECTIONS },
-        { url: 'https://thunderstore.io/c/gtfo/?section=', sections: GTFO_SECTIONS },
-        { url: 'https://thunderstore.io/c/gtfo/?section=a&section=b', sections: GTFO_SECTIONS },
-        { url: 'https://thunderstore.io/c/gtfo/?%73ection=all', sections: allChecked(GTFO_SECTIONS) },
+        { url: 'https://thunderstore.io/c/gtfo/?section=' + GTFO_RUNDOWNS, expect: 'explicit' },
+        { url: 'https://thunderstore.io/c/gtfo/?section=', expect: 'explicit' },
+        { url: 'https://thunderstore.io/c/gtfo/?section=a&section=b', expect: 'explicit' },
+        { url: 'https://thunderstore.io/c/gtfo/?%73ection=' + GTFO_RUNDOWNS, expect: 'explicit' },
+        { url: 'https://thunderstore.io/c/gtfo/?section=all', expect: 'already-all' },
+        { url: 'https://thunderstore.io/c/gtfo/?%73ection=all', expect: 'already-all' },
     ];
     for (const c of cases) {
-        const env = boot({ url: c.url, canonical: 'https://thunderstore.io/c/gtfo/', sections: c.sections });
-        const st = status(env);
-        assert.strictEqual(st.section, 'explicit', c.url + ' 应为 explicit，实际 ' + st.section);
+        const env = boot({ url: c.url, canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true });
+        assert.strictEqual(status(env).section, c.expect, c.url + ' 期望 ' + c.expect + ' 实际 ' + status(env).section);
         assert.strictEqual(env.nav.length, 0, c.url + ' 不应导航');
-        assert.strictEqual(st.target, '', c.url + ' 不应有目标 URL');
     }
 });
 
-await test('默认已经是 All（无 section 参数）→ 不导航', async () => {
-    const env = boot({ url: 'https://thunderstore.io/c/valheim/', canonical: 'https://thunderstore.io/c/valheim/', sections: allChecked(VALHEIM_SECTIONS) });
-    const st = status(env);
-    assert.strictEqual(st.section, 'already-all', '状态 ' + st.section + ' / ' + st.reason);
+await test('默认已经是 All（无 section 参数）→ 不导航、不遮挡', async () => {
+    const env = boot({ url: 'https://thunderstore.io/c/valheim/', canonical: 'https://thunderstore.io/c/valheim/', sections: allChecked(VALHEIM_SECTIONS), shell: true });
+    assert.strictEqual(status(env).section, 'already-all');
     assert.strictEqual(env.nav.length, 0);
+    assert.strictEqual(guardOn(env), false);
 });
 
-await test('没有分区组的社区：先 waiting，到预算即停（不无限轮询）', async () => {
-    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: null, budget: 300 });
-    assert.strictEqual(env.nav.length, 0);
-    await wait(900);
-    const st = status(env);
-    assert.strictEqual(st.section, 'timeout', '超预算后应为 timeout，实际 ' + st.section + ' / ' + st.reason);
-    await wait(500);
-    assert.strictEqual(status(env).section, 'timeout', '停表后不应自己复活');
-    assert.strictEqual(env.nav.length, 0);
+await test('包详情页 / /packages / Nexus：不遮挡不导航', async () => {
+    const urls = [
+        'https://thunderstore.io/c/gtfo/p/BepInEx/BepInExPack/',
+        'https://thunderstore.io/c/gtfo/packages/',
+        'https://www.nexusmods.com/games/skyrimspecialedition/mods/',
+    ];
+    for (const url of urls) {
+        const env = boot({ url, sections: GTFO_SECTIONS, shell: true });
+        assert.strictEqual(status(env).section, 'unsupported', url);
+        assert.strictEqual(env.nav.length, 0, url);
+        assert.strictEqual(guardOn(env), false, url);
+    }
 });
 
-await test('包详情页即使带分区组也不动', async () => {
-    const url = 'https://thunderstore.io/c/gtfo/p/BepInEx/BepInExPack/';
-    const env = boot({ url, canonical: url, sections: GTFO_SECTIONS });
-    assert.strictEqual(status(env).section, 'unsupported');
-    assert.strictEqual(env.nav.length, 0);
+/* ---------------- 返回 / 手选 / 分类 ---------------- */
+
+await test('返回裸 URL 不再被永久钉死：?section=all 之后回到 /c/gtfo/ 仍会补 All', async () => {
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/?section=all', canonical: 'https://thunderstore.io/c/gtfo/', sections: allChecked(GTFO_SECTIONS), shell: true });
+    assert.strictEqual(status(env).section, 'already-all');
+    await navigate(env, {
+        url: '/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true,
+        state: { key: 'return-home', idx: 2 },
+    });
+    assert.strictEqual(env.nav.length, 1, '回到裸 URL 应重新补 All，实际导航 ' + env.nav.length);
+    assert.strictEqual(status(env).section, 'applied');
+    assert.strictEqual(status(env).target, '/c/gtfo/?section=all');
 });
 
-await test('/c/<社区>/packages 等非首页形状不动', async () => {
-    const env = boot({ url: 'https://thunderstore.io/c/gtfo/packages/', canonical: 'https://thunderstore.io/c/gtfo/packages/', sections: GTFO_SECTIONS });
-    assert.strictEqual(status(env).section, 'unsupported');
-    assert.strictEqual(env.nav.length, 0);
+await test('真实手选（uuid）保留：返回裸 URL 时不再改写，也不遮挡', async () => {
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true });
+    assert.strictEqual(env.nav.length, 1);
+    const btn = env.d.querySelector('button[role="radio"][value="' + GTFO_RUNDOWNS + '"]');
+    btn.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await wait(40);
+    assert.strictEqual(JSON.stringify(status(env).manualSections), JSON.stringify([['gtfo', GTFO_RUNDOWNS]]), '应记住真实手选');
+    await navigate(env, {
+        url: '/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true,
+        state: { key: 'back-1', idx: 2 },
+    });
+    assert.strictEqual(env.nav.length, 1, '手选之后不应再被改成 All');
+    assert.strictEqual(status(env).section, 'manual');
+    assert.strictEqual(guardOn(env), false);
 });
 
-await test('其它站点（Nexus）：同名结构也不动', async () => {
-    const env = boot({ url: 'https://www.nexusmods.com/games/skyrimspecialedition/mods/', sections: GTFO_SECTIONS });
-    assert.strictEqual(status(env).section, 'unsupported');
-    assert.strictEqual(env.nav.length, 0);
+await test('手选回第一档（站点删掉 section）也保留，不退回站方「不含 AI」也不再补 All', async () => {
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/?section=' + GTFO_RUNDOWNS, canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true });
+    // 站点自身的显式分区
+    assert.strictEqual(status(env).section, 'explicit');
+    const first = env.d.querySelector('button[role="radio"][value="' + GTFO_EXCLUDING_AI + '"]');
+    first.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await wait(40);
+    assert.strictEqual(JSON.stringify(status(env).manualSections), JSON.stringify([['gtfo', GTFO_EXCLUDING_AI]]));
+    // 站点按官方逻辑删掉 section 参数（同一 pathname 的新条目）
+    await navigate(env, {
+        url: '/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true,
+        state: { key: 'back-2', idx: 3 },
+    });
+    assert.strictEqual(env.nav.length, 0, '手选第一档之后不应补 All');
+    assert.strictEqual(status(env).section, 'manual');
 });
+
+await test('键盘选择也算手选（不被改回 All）', async () => {
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true });
+    const btn = env.d.querySelector('button[role="radio"][value="' + GTFO_EXCLUDING_AI + '"]');
+    btn.dispatchEvent(new env.w.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    await wait(40);
+    assert.strictEqual(status(env).manualSections.length, 1);
+    await navigate(env, { url: '/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true, state: { key: 'kb-1', idx: 2 } });
+    assert.strictEqual(env.nav.length, 1, '键盘手选后不应再导航');
+});
+
+await test('选 All 恢复默认：之后返回裸 URL 重新补 All', async () => {
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/?section=' + GTFO_RUNDOWNS, canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true });
+    assert.strictEqual(status(env).section, 'explicit');
+    const allBtn = env.d.querySelector('button[role="radio"][value="all"]');
+    allBtn.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await wait(40);
+    assert.strictEqual(status(env).manualSections.length, 0, '选 All 应清掉手选记忆');
+    await navigate(env, {
+        url: '/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true,
+        state: { key: 'after-all', idx: 2 },
+    });
+    assert.strictEqual(env.nav.length, 1, '清空手选后应恢复默认 All');
+    assert.strictEqual(status(env).section, 'applied');
+});
+
+await test('清空筛选恢复默认：筛选区交互后 URL 变空 → 手选记忆清除并补 All', async () => {
+    // 真实场景：手选过第一档（站点删掉参数）+ 选了分类 → URL 只剩分类；用户清掉分类 → URL 变空
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/?includedCategories=3031&section=' + GTFO_RUNDOWNS, canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true });
+    assert.strictEqual(status(env).section, 'explicit');
+    const first = env.d.querySelector('button[role="radio"][value="' + GTFO_EXCLUDING_AI + '"]');
+    first.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await wait(40);
+    assert.strictEqual(status(env).manualSections.length, 1);
+    // 用户在筛选区（分类标签）做了一次交互，随后站点把 section 与分类一起去掉
+    const cat = env.d.querySelector('.package-search__filters .checkbox-list__label');
+    cat.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await navigate(env, {
+        url: '/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true,
+        state: { key: 'cleared', idx: 3 },
+    });
+    assert.strictEqual(status(env).manualSections.length, 0, '清空筛选应清掉手选记忆');
+    assert.strictEqual(env.nav.length, 1, '恢复默认后应补 All，实际 ' + env.nav.length);
+    assert.strictEqual(status(env).replaced, '/c/gtfo/?section=all');
+});
+
+await test('分类存在时不触发「清空筛选」：手选分区 + 分类仍保留', async () => {
+    const url = 'https://thunderstore.io/c/gtfo/?includedCategories=3031&section=' + GTFO_RUNDOWNS;
+    const env = boot({ url, canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true });
+    const cat = env.d.querySelector('.package-search__filters .checkbox-list__label');
+    cat.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await navigate(env, {
+        url: '/c/gtfo/?includedCategories=3031&section=' + GTFO_RUNDOWNS,
+        canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true,
+        state: { key: 'cat-keep', idx: 2 },
+    });
+    assert.strictEqual(env.nav.length, 0);
+    assert.strictEqual(JSON.stringify(status(env).manualSections), JSON.stringify([['gtfo', GTFO_RUNDOWNS]]), '有分类时不得清除手选');
+});
+
+await test('跨社区不串：gtfo 的手选不影响 valheim，回到 gtfo 仍保留手选', async () => {
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true });
+    const btn = env.d.querySelector('button[role="radio"][value="' + GTFO_RUNDOWNS + '"]');
+    btn.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await wait(40);
+    await navigate(env, {
+        url: '/c/valheim/', canonical: 'https://thunderstore.io/c/valheim/', sections: VALHEIM_SECTIONS, shell: true,
+        state: { key: 'to-valheim', idx: 2 },
+    });
+    assert.strictEqual(status(env).target, '/c/valheim/?section=all', 'valheim 没有手选，应补 All');
+    await navigate(env, {
+        url: '/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true,
+        state: { key: 'back-gtfo', idx: 3 },
+    });
+    assert.strictEqual(status(env).section, 'manual', 'gtfo 的手选应保留');
+});
+
+/* ---------------- SPA / 旧 DOM / 幂等 ---------------- */
 
 await test('SPA 跨路径：社区 A → 社区 B，各一次 replace', async () => {
-    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS });
-    assert.strictEqual(env.nav.length, 1, '首次应导航');
-    await navigate(env, { url: '/c/valheim/', canonical: 'https://thunderstore.io/c/valheim/', sections: VALHEIM_SECTIONS });
-    assert.strictEqual(env.nav.length, 2, '换社区后应再导航一次，实际 ' + env.nav.length);
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true, guardNav: 5000 });
+    assert.strictEqual(env.nav.length, 1);
+    await navigate(env, { url: '/c/valheim/', canonical: 'https://thunderstore.io/c/valheim/', sections: VALHEIM_SECTIONS, shell: true });
+    assert.strictEqual(env.nav.length, 2, '实际 ' + env.nav.length);
     assert.strictEqual(status(env).target, '/c/valheim/?section=all');
 });
 
-await test('SPA 从社区页回到社区总览：不导航', async () => {
-    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS });
-    await navigate(env, { url: '/communities/', canonical: 'https://thunderstore.io/communities/', sections: GTFO_SECTIONS });
-    assert.strictEqual(env.nav.length, 1, '只有首屏那一次');
-    assert.strictEqual(status(env).section, 'unsupported');
-});
-
 await test('旧 DOM 竞态：canonical 仍是上一个路由时不导航，新树落地后只导航一次', async () => {
-    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS });
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true, guardNav: 5000 });
     assert.strictEqual(env.nav.length, 1);
-    await navigate(env, { url: '/c/valheim/', canonical: 'https://thunderstore.io/c/valheim/', sections: VALHEIM_SECTIONS }, 400);
+    await navigate(env, { url: '/c/valheim/', canonical: 'https://thunderstore.io/c/valheim/', sections: VALHEIM_SECTIONS, shell: true }, 260);
     assert.strictEqual(env.nav.length, 2, '新树落地后应恰好再导航一次，实际 ' + env.nav.length);
     assert.strictEqual(status(env).target, '/c/valheim/?section=all');
 });
 
-await test('旧 JSON 竞态负例：旧树里 All 已选中，也不得把新路由判成 already-all', async () => {
-    // 从 /c/gtfo/?section=all 跳到 /c/valheim/，但新树还没渲染（旧树里 All 是选中项）
-    const env = boot({ url: 'https://thunderstore.io/c/gtfo/?section=all', canonical: 'https://thunderstore.io/c/gtfo/', sections: allChecked(GTFO_SECTIONS) });
+await test('旧 DOM 负例：旧树里 All 已选中，也不得把新路由判成 already-all', async () => {
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/?section=all', canonical: 'https://thunderstore.io/c/gtfo/', sections: allChecked(GTFO_SECTIONS), shell: true, guardNav: 5000 });
     assert.strictEqual(env.nav.length, 0);
-    env.w.history.pushState({ key: 'to-valheim', idx: 3 }, '', '/c/valheim/');
+    env.w.history.pushState({ key: 'to-valheim-2', idx: 3 }, '', '/c/valheim/');
     env.w.dispatchEvent(new env.w.PopStateEvent('popstate'));
-    await wait(340);
-    assert.strictEqual(status(env).section, 'stale', '旧树应判 stale，实际 ' + status(env).section + ' / ' + status(env).reason);
-    assert.strictEqual(env.nav.length, 0, '旧树不应触发导航');
-    // 新树落地：All 未选中 → 应正常导航
-    render(env, { canonical: 'https://thunderstore.io/c/valheim/', sections: VALHEIM_SECTIONS });
-    await wait(520);
-    assert.strictEqual(env.nav.length, 1, 'B 的真 DOM 到来后应导航一次，实际 ' + env.nav.length);
-    assert.strictEqual(status(env).target, '/c/valheim/?section=all');
-});
-
-await test('手选保护：用户点过分区后，站点删掉 section 也不会被改回 All', async () => {
-    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS });
-    assert.strictEqual(env.nav.length, 1);
-    const first = env.d.querySelector('button[role="radio"][value="01a1bcb5-f7fc-71bd-2ea9-171a774865a5"]');
-    assert.ok(first, '夹具里应有第一分区按钮');
-    first.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true, cancelable: true }));
-    await wait(60);
-    assert.strictEqual(status(env).section, 'user-choice');
-    // 站点按官方逻辑删掉 section 参数（同一 pathname 的新历史条目）
-    env.w.history.pushState({ key: 'manual-1', idx: 2 }, '', '/c/gtfo/');
-    env.w.dispatchEvent(new env.w.PopStateEvent('popstate'));
-    await wait(320);
-    assert.strictEqual(env.nav.length, 1, '手选之后不应再导航，实际 ' + env.nav.length);
-    assert.strictEqual(status(env).section, 'user-choice');
-});
-
-await test('replace 之后的新文档（?section=all）：不导航，之后的同路径条目也不改', async () => {
-    const url = 'https://thunderstore.io/c/gtfo/?section=all';
-    const env = boot({ url, canonical: 'https://thunderstore.io/c/gtfo/', sections: allChecked(GTFO_SECTIONS) });
-    assert.strictEqual(status(env).section, 'explicit');
+    await wait(260);
+    assert.strictEqual(status(env).section, 'stale', '旧树应判 stale，实际 ' + status(env).section);
     assert.strictEqual(env.nav.length, 0);
-    // 用户手选第一分区 → 站点删掉 section → 本条路径已被记为显式选择
-    await navigate(env, { url: '/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, state: { key: 'back-to-default', idx: 1 } });
-    assert.strictEqual(env.nav.length, 0, '不应在无 section 的旧条目上重新导航');
-    assert.strictEqual(status(env).section, 'user-choice');
+    render(env, { canonical: 'https://thunderstore.io/c/valheim/', sections: VALHEIM_SECTIONS, shell: true });
+    assert.ok(await until(() => env.nav.length >= 1, 600), 'B 的真 DOM 到来后应导航');
+    assert.strictEqual(status(env).replaced, '/c/valheim/?section=all');
 });
 
-await test('重复 tick / popstate 幂等：只导航一次', async () => {
-    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS });
+await test('重复 tick / popstate 幂等：只导航一次，且导航途中不解除遮挡', async () => {
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true, guardNav: 5000 });
     for (let i = 0; i < 5; i++) {
         env.w.dispatchEvent(new env.w.PopStateEvent('popstate'));
         env.w.dispatchEvent(new env.w.HashChangeEvent('hashchange'));
     }
-    await wait(900);
+    await wait(600);
     assert.strictEqual(env.nav.length, 1, '实际导航次数 ' + env.nav.length);
+    assert.strictEqual(guardOn(env), true, '导航途中重复 tick 不得解除遮挡');
 });
 
 await test('不写 history：本模块全程不调用 pushState / replaceState', async () => {
-    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS });
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true });
     let pushes = 0;
     let replaces = 0;
     const push = env.w.history.pushState;
@@ -327,22 +567,37 @@ await test('不写 history：本模块全程不调用 pushState / replaceState',
     env.w.history.pushState = function () { pushes++; return push.apply(this, arguments); };
     env.w.history.replaceState = function () { replaces++; return replace.apply(this, arguments); };
     env.w.dispatchEvent(new env.w.PopStateEvent('popstate'));
-    await wait(400);
+    await wait(300);
     assert.strictEqual(pushes, 0, 'pushState 调用次数 ' + pushes);
     assert.strictEqual(replaces, 0, 'replaceState 调用次数 ' + replaces);
 });
 
 await test('作者列表页的 Sections 已被译成「分区」时仍然命中', async () => {
     const url = 'https://thunderstore.io/c/riskofrain2/p/Kaldea/';
-    const env = boot({ url, canonical: url, sections: ROR2_SECTIONS });
+    const env = boot({ url, canonical: url, sections: ROR2_SECTIONS, shell: true });
     const summary = env.d.querySelector('summary');
     assert.ok(summary, '夹具应有 summary');
     assert.ok(/^(sections|分区)$/i.test(summary.textContent.trim()), '实际 summary: ' + summary.textContent);
-    assert.strictEqual(status(env).section, 'applied', '状态 ' + status(env).section + ' / ' + status(env).reason);
+    assert.strictEqual(status(env).section, 'applied', status(env).reason);
     assert.strictEqual(status(env).target, '/c/riskofrain2/p/Kaldea/?section=all');
 });
 
 console.log('');
+await test('真路径变化：pushState 返回时就已挂遮挡（不等 tick），查询变化不触发', async () => {
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/?section=all', canonical: 'https://thunderstore.io/c/gtfo/', sections: allChecked(GTFO_SECTIONS), shell: true, guardNav: 5000 });
+    assert.strictEqual(status(env).section, 'already-all');
+    assert.strictEqual(guardOn(env), false, '起始页是 All，不应遮挡');
+    // 同一 pathname 只改查询：不触发（避免每次筛选都遮挡）
+    env.w.history.pushState({ key: 'q1', idx: 2 }, '', '/c/gtfo/?page=2');
+    assert.strictEqual(guardOn(env), false, '查询变化不应挂遮挡');
+    // 真路径变化（社区页 → 作者页）：pushState 返回的同一刻就必须有遮挡
+    env.w.history.pushState({ key: 'nav1', idx: 3 }, '', '/c/gtfo/p/Kaldea/');
+    assert.strictEqual(guardOn(env), true, 'pushState 返回时必须已挂遮挡，否则旧列表会露一帧');
+    // 离开目标路由：同步撤掉
+    env.w.history.pushState({ key: 'nav2', idx: 4 }, '', '/communities/');
+    assert.strictEqual(guardOn(env), false, '离开目标路由应同步解除遮挡');
+});
+
 console.log(passed + ' passed, ' + failures.length + ' failed');
 if (failures.length) {
     for (const f of failures) console.log('FAILED: ' + f.name + '\n  ' + ((f.error && f.error.stack) || f.error));

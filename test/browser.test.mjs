@@ -332,6 +332,15 @@ function boot(html, url) {
     return dom;
 }
 
+/** 解析期夹具：先跑脚本（body 为空），再注入 body，模拟解析器把 HTML 逐段交给 DOM */
+function bootParse(html, url) {
+    const dom = new JSDOM('<!DOCTYPE html><html><head><title>raw title</title></head><body></body></html>', {
+        url, runScripts: 'outside-only', pretendToBeVisual: true,
+    });
+    dom.window.eval(CODE);
+    return dom;
+}
+
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let passed = 0;
 const failures = [];
@@ -2131,6 +2140,112 @@ await test('重复扫描与 SPA 往返不改变"关闭期间站点新值"的结�
     assert.strictEqual(span.textContent, 'immediate site value', '关闭前未及观察的站点改写不得被旧原文覆盖');
     dom.window.close();
 });
+/* ---- v1.0.10：解析期/动态首帧翻译（不依赖 DCL 与 80ms 防抖） ---- */
+
+await test('解析期首批翻译：Thunderstore 注入后的下一个任务内完成（不等 DCL/80ms）', async () => {
+    const dom = bootParse('', 'https://thunderstore.io/c/gtfo/');
+    const d = dom.window.document;
+    const t0 = Date.now();
+    d.body.innerHTML = '<nav><a>Communities</a><a>Developers</a></nav>' +
+        '<form><input placeholder="Search Mods..."></form><div>Get Manager</div>';
+    await wait(0);
+    const cost = Date.now() - t0;
+    assert.strictEqual(d.querySelectorAll('nav a')[0].textContent, '社区', '首批静态 UI 未在首帧前翻译');
+    assert.strictEqual(d.querySelectorAll('nav a')[1].textContent, '开发者');
+    assert.strictEqual(d.querySelector('input').getAttribute('placeholder'), '搜索模组…', '属性未在首帧前翻译');
+    assert.strictEqual(d.querySelector('div').textContent, '获取管理器');
+    assert.ok(cost < 60, '不应等待 80ms 防抖或 DCL，实际 ' + cost + 'ms');
+    dom.window.close();
+});
+
+await test('解析期首批翻译：Nexus 注入后的下一个任务内完成（不等 DCL/80ms）', async () => {
+    const dom = bootParse('', 'https://www.nexusmods.com/skyrimspecialedition/mods/123');
+    const d = dom.window.document;
+    const t0 = Date.now();
+    d.body.innerHTML = '<nav><a>MODS</a><a>COLLECTIONS</a></nav><div>Endorsements</div><div>Virus scan</div>';
+    await wait(0);
+    const cost = Date.now() - t0;
+    assert.strictEqual(d.querySelectorAll('nav a')[0].textContent, '模组');
+    assert.strictEqual(d.querySelectorAll('nav a')[1].textContent, '合集');
+    assert.strictEqual(d.querySelectorAll('div')[0].textContent, '认可数');
+    assert.strictEqual(d.querySelectorAll('div')[1].textContent, '病毒扫描');
+    assert.ok(cost < 60, '不应等待 80ms 防抖或 DCL，实际 ' + cost + 'ms');
+    dom.window.close();
+});
+
+await test('动态插入的根节点自身属性（placeholder/title/aria-label）在下一个任务内翻译', async () => {
+    const dom = boot('<!DOCTYPE html><html><body><div id="host"></div></body></html>', 'https://thunderstore.io/c/gtfo/');
+    const d = dom.window.document;
+    const t0 = Date.now();
+    const btn = d.createElement('button');
+    btn.setAttribute('aria-label', 'Card layout');
+    btn.setAttribute('title', 'Cards');
+    d.body.appendChild(btn);
+    const input = d.createElement('input');
+    input.setAttribute('placeholder', 'Search Mods...');
+    d.body.appendChild(input);
+    await wait(0);
+    const cost = Date.now() - t0;
+    assert.strictEqual(btn.getAttribute('aria-label'), '卡片布局', '动态根节点 aria-label 未翻译');
+    assert.strictEqual(btn.getAttribute('title'), '卡片');
+    assert.strictEqual(input.getAttribute('placeholder'), '搜索模组…', '动态根节点 placeholder 未翻译');
+    assert.ok(cost < 60, '实际 ' + cost + 'ms');
+    dom.window.close();
+});
+
+await test('动态插入的容器自身：拆分结果计数与列表摘要按父上下文翻译', async () => {
+    const dom = boot('<!DOCTYPE html><html><body><main></main></body></html>', 'https://thunderstore.io/c/gtfo/p/Kaldea/');
+    const d = dom.window.document;
+    const nbsp = String.fromCharCode(160);
+    const t0 = Date.now();
+    const count = d.createElement('p');
+    count.className = 'package-count';
+    count.innerHTML = '<b>1 </b>' + nbsp + 'of' + nbsp + '<b>1</b>' + nbsp + 'result';
+    d.querySelector('main').appendChild(count);
+    const upload = boot('<!DOCTYPE html><html><body><main></main></body></html>', 'https://thunderstore.io/package/create/');
+    const d2 = upload.window.document;
+    const listed = d2.createElement('p');
+    listed.innerHTML = 'The package is listed in<!-- --> <b>2</b><!-- --> communities<!-- -->:';
+    d2.querySelector('main').appendChild(listed);
+    await wait(0);
+    const cost = Date.now() - t0;
+    assert.strictEqual(count.textContent, '1，共 1 条结果', '动态插入的拆分计数未被接管');
+    assert.strictEqual(listed.textContent, '软件包已发布到 2 个社区：', '动态插入的列表摘要未被接管');
+    assert.ok(cost < 60, '实际 ' + cost + 'ms');
+    dom.window.close();
+    upload.window.close();
+});
+
+await test('React 水合把文本改回英文：下一个任务内再翻，关闭开关逐字还原站点当前值', async () => {
+    const dom = boot('<!DOCTYPE html><html><body><nav><a id="x">Communities</a></nav></body></html>', 'https://thunderstore.io/c/gtfo/');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    const link = d.getElementById('x');
+    assert.strictEqual(link.textContent, '社区');
+    link.firstChild.nodeValue = 'Communities';       // 水合：站点把节点换回自己的英文文本
+    await wait(0);
+    assert.strictEqual(link.textContent, '社区', '水合覆盖后未及时重翻');
+    api.setEnabled(false);
+    assert.strictEqual(link.textContent, 'Communities', '关闭开关必须还原站点当前值');
+    dom.window.close();
+});
+
+await test('解析期/动态翻译不污染 head 与 UGC，且幂等（重复回调不重复计数）', async () => {
+    const dom = bootParse('', 'https://thunderstore.io/c/gtfo/');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    d.body.innerHTML = '<div class="markdown">Communities</div><div class="package-description">Developers</div>';
+    await wait(0);
+    await wait(0);
+    assert.strictEqual(d.querySelector('.markdown').textContent, 'Communities', 'UGC 不得被翻译');
+    assert.strictEqual(d.querySelector('.package-description').textContent, 'Developers', 'UGC 不得被翻译');
+    assert.strictEqual(d.title, 'raw title', 'head/title 不得被改动');
+    const before = api.stats.nodes;
+    await wait(120);
+    assert.strictEqual(api.stats.nodes, before, '重复回调不得重复计数（幂等）');
+    dom.window.close();
+});
+
 console.log('\n' + passed + ' passed, ' + failures.length + ' failed');
 if (failures.length) {
     for (const f of failures) console.error('\n--- ' + f.name + '\n' + (f.error && f.error.stack || f.error));

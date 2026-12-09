@@ -17,6 +17,7 @@ const PARTS = [
     'src/locals/thunderstore.js',
     'src/locals/nexus.js',
     'src/engine.js',
+    'src/community-prefs.js',
     'src/community-section.js',
     'src/cleanup.js',
     'src/bootstrap.js',
