@@ -2,7 +2,7 @@
 // @name         模组站工具箱
 // @name:en      Mod Site Toolbox
 // @namespace    https://github.com/hawchou1995/mods-zh
-// @version      1.0.13
+// @version      1.0.14
 // @description  中文化 Thunderstore、Nexus Mods 与 mod.io 的界面元素：导航、按钮、筛选器、分类、语言、排序、下载区、面包屑、相对时间与日期。含可独立开关的广告净化与广告拦截检测兼容（不伪造 Premium、不改下载地址）。不翻译模组名称、作者、描述与评论。问题反馈：https://qingju.me/
 // @description:en  Localize Thunderstore, Nexus Mods and mod.io UI into Simplified Chinese. Includes separately switchable ad cleanup and adblock-detection compatibility (no fake Premium, no download URL changes, no speed promise). Mod names, authors and descriptions stay untranslated. Feedback: https://qingju.me/
 // @author       hawchou1995
@@ -35,7 +35,7 @@
 (function () {
     'use strict';
 
-    const VERSION = "1.0.13";
+    const VERSION = "1.0.14";
 
 /* =============================================================================
  * _registry.js —— 站点注册表
@@ -2376,6 +2376,21 @@ SITES.push({
             dict: NX_NAV_VOCAB,
             patterns: [[/^(.+) \(([\d,]+)\)$/, nxNavCounted]],
         },
+        {
+            /* 无障碍「跳到主要内容」链接（键盘 Tab 的第一个焦点，平时 opacity-0，聚焦后可见）。
+             * 实机 2026-12 Skyrim SE 浏览页，在新前端页头里：
+             *   <header …><a href="#mainContent" class="… focus:opacity-100 …">Skip to content</a>…
+             * 选择器钉在 header 里的 a[href="#mainContent"] 上（不是全站任意锚点）：
+             * 站点正文、模组描述里恰好写同名文案的链接或文本一个字节都不动。
+             * 两种原文写法都登记：Nexus 用 Skip to content，mod.io 文档站（另一站）用
+             * Skip to main content，这里一并兜住，避免同形漏译。 */
+            pages: 'all',
+            selector: 'header a[href="#mainContent"]',
+            dict: {
+                'Skip to content': '跳到主要内容',
+                'Skip to main content': '跳到主要内容',
+            },
+        },
         /* ---------------- 旧文件页 FILES 分段与动作（v1.0.12） ----------------
          * 实机 DOM（见 docs/evidence/nexus-files-collections-2026-12.md）：
          *   <div class="file-category-header"><h2>Main files</h2></div>
@@ -2452,14 +2467,79 @@ SITES.push({
             },
         },
         {
-            /* 官方合集徽章：<p class="… bg-info-weak …"><svg/><span>Easy install</span></p>。
-             * bg-info-weak 是站点徽章底色（实机唯一出现处），只在合集页生效。 */
+            /* 官方合集徽章。v1.0.13 的规则只有 `p[class*="bg-info-weak"]`、没有 allow：徽章所在的
+             * 合集卡片是 <a class="relative block" href="/games/<game>/collections/<slug>">，
+             * 命中全局 ignore 的 `[href*="/collections/"]` 整族保护，因此徽章文字一直没翻到
+             * （协调者用 bsk 的 `p.bg-info-weak` 与 `a:has(p.bg-info-weak)` 双重确认实机仍是英文）。
+             * 实机 2026-12（原样）：
+             *   <a class="relative block" href="https://www.nexusmods.com/games/skyrimspecialedition/collections/<slug>">
+             *     <p class="… bg-info-weak … text-info-50 … rounded-b-xs"><span class="px-0.5 leading-5">Easy install</span></p>
+             * 选择器与 allow 都只钉在这个徽章 <p> 上：allow 让徽章文字穿过合集链接的 ignore，
+             * 同一张卡片的标题/作者/描述（硬 UGC 与卡片锚点）一个字节都不动。
+             * bg-info-weak + text-info-50 是徽章底色与文字的固定组合，且只在合集页生效。 */
             pages: ['collection'],
-            selector: 'p[class*="bg-info-weak"]',
+            selector: 'p.bg-info-weak.text-info-50',
+            allow: 'p.bg-info-weak.text-info-50',
             dict: {
                 'Easy install': '一键安装',
+                'Top pick': '精选',
+                'Top Pick': '精选',
                 'Highly reliable setup and install.': '安装与配置高度可靠。',
             },
+        },
+        {
+            /* 徽章悬停提示：实机 2026-12（协调者 bsk 真悬停，Skyrim SE 合集页）
+             *   <div id="_r_<…>_">                       ← 随机 id 的 wrapper，不能当锚点
+             *     <div class="z-tooltip" role="tooltip"><span>完整的官方说明句</span></div>
+             * 只在 z-tooltip[role=tooltip] 容器内、按**完整官方句子**命中：站点自己的徽章
+             * 提示是一整句，普通正文/模组描述里恰好出现的半句不会被牵连。
+             * 两条原文都由协调者从运行中只读 React props.children 取回，不是猜测：
+             *   Easy install → Highly reliable setup and install.
+             *   Top pick     → Handpicked by Nexus Mods for quality and reliability. */
+            pages: 'all',
+            selector: 'div.z-tooltip[role="tooltip"]',
+            dict: {
+                'Highly reliable setup and install.': '安装与配置高度可靠。',
+                'Handpicked by Nexus Mods for quality and reliability.': '由 Nexus Mods 精心挑选，品质可靠。',
+            },
+        },
+        {
+            /* 旧版文件页（/<game>/mods/<id>）导航图标的原生 title 属性：
+             *   <a class="headlogo" title="Nexus Mods home">…
+             *   <a class="nav-interact rj-notifications" title="You have unread notifications">…
+             *   <a class="nav-interact rj-messages" title="View forum messages">…
+             * 三个锚点都是站点自己的固定控件；新前端页头是另一套结构（已由全局词库覆盖），
+             * 这里只补旧页缺的三条 title，不放到全局词库以免牵连正文。 */
+            pages: 'all',
+            selector: 'a.headlogo, .nav-interact.rj-notifications, .nav-interact.rj-messages',
+            dict: {
+                'Nexus Mods home': 'Nexus Mods 首页',
+                'You have unread notifications': '你有未读通知',
+                'View forum messages': '查看论坛消息',
+            },
+        },
+        {
+            /* 旧版文件页账户菜单里的通知齿轮（实机原样）：
+             *   <img src="/assets/images/icons/notifications/preferences-cog.svg"
+             *        alt="Notification preferences" title="Notification preferences">
+             * title 在引擎的属性白名单里，按精确图标路径翻；alt 不在白名单（只读屏可见），
+             * 本轮不扩引擎的 alt 通道，见 docs/verification.md 的已知边界。 */
+            pages: 'all',
+            selector: 'img[src*="preferences-cog.svg"]',
+            dict: { 'Notification preferences': '通知偏好设置' },
+        },
+        {
+            /* 页脚官方 Instagram 图标的悬停标题（title 属性）。实机 2026-12 两套页面同形：
+             *   新前端 https://www.nexusmods.com/games/skyrimspecialedition/mods
+             *   旧页   https://www.nexusmods.com/skyrimspecialedition/mods/266
+             *   <footer …><a title="Follow us on Instagram" href="https://www.instagram.com/nexusmodsofficial">…
+             * 锚点是**落点 URL**（新旧页一致、且不随汉化变化），不是 title 文案：title 一旦被翻，
+             * 拿它当选择器会失配。词库只登记精确原文，因此正文/模组描述里恰好写同句的
+             * 链接标题不会被翻（那些也不在 footer 的这条落点上）。X / Discord / Twitch /
+             * YouTube 的同族标题早已在全局词库，这里只补 Instagram 一条。 */
+            pages: 'all',
+            selector: 'footer a[href="https://www.instagram.com/nexusmodsofficial"]',
+            dict: { 'Follow us on Instagram': '关注 Instagram' },
         },
         /* ---------------- Help Center 首页计数与搜索空态（v1.0.13） ----------------
          * 实机结构（2026-12 https://help.nexusmods.com/，Help Scout 模板）：
@@ -2549,7 +2629,7 @@ SITES.push({
     skipPages: ['asset'],
 
     /* 合集页与游戏页共用同一套标签与卡片外壳，词条直接复用 game 组 */
-    alias: { collection: 'game' },
+    alias: { collection: 'game', mods: 'game' },
 
     detect(path, host) {
         /* 文档站（docs.mod.io，Docusaurus）：只装 docs 词条；静态资源与搜索索引不启动 */
@@ -2563,6 +2643,12 @@ SITES.push({
         if (/^\/(?:api|static|images|fonts|videos|srv|assets|download)(?:\/|$)/i.test(path)) return 'asset';
         if (/\.(?:json|js|mjs|css|map|png|jpe?g|webp|avif|gif|svg|ico|woff2?|zip|7z|rar|dll)$/i.test(path)) return 'asset';
         if (/^\/g\/?$/.test(path)) return 'games';
+        /* 游戏内模组列表 https://mod.io/g/<game>/m（无 slug 段）：v1.0.13 及以前落到 global 页型，
+         * 结果原生筛选（上线时间 / 平台 / 排序）与区块标题一条词库都没装载，整页仍是英文。
+         * 这是独立页型（mods），词库 alias 到 game，筛选枚举与区块标题在下面的 scoped 规则里
+         * 显式带上本页型；URL 判定只认「/g/<game>/m」与「/g/<game>/m/」，带 slug 的详情页
+         * 仍由下一条规则判成 mod（不在本次改动范围）。 */
+        if (/^\/g\/[^/]+\/m\/?$/.test(path)) return 'mods';
         if (/^\/g\/[^/]+\/m\//.test(path)) return 'mod';
         if (/^\/g\/[^/]+\/collections(?:\/|$)/.test(path)) return 'collection';
         if (/^\/g\/[^/]+\/?$/.test(path)) return 'game';
@@ -2891,10 +2977,18 @@ SITES.push({
          * 法律/条款正文与普通用户内容里恰好写成 All / Trending / Last week 的短词都不会被连带翻译。
          * option 的 value 属性一个字节都不动（引擎只改文本节点）。 */
         {
-            pages: ['games', 'game', 'collection'],
+            /* v1.0.14 增补（实机 https://mod.io/g/snowrunner/m，独立干净 Chromium，200）：
+             * 游戏内模组列表页有三组原生 <select>，实机取值为
+             *   上线时间 All / Today / Last week / Last month / Last 3 months / Last year
+             *   排序     Trending / Recently added / Last updated / Most popular /
+             *            Most subscribers / Highest rated / Alphabetical
+             * 因此把 `mods` 页型一并纳入本规则，并补 Today / Most subscribers / Highest rated 三条；
+             * option 的 value 属性（all / today / trending …）一个字节都不动。 */
+            pages: ['games', 'game', 'collection', 'mods'],
             selector: 'select option',
             dict: {
                 'All': '全部',
+                'Today': '今天',
                 'Last day': '最近一天',
                 'Last week': '最近一周',
                 'Last month': '最近一月',
@@ -2904,6 +2998,8 @@ SITES.push({
                 'Recently added': '最近添加',
                 'Last updated': '最后更新',
                 'Most popular': '最受欢迎',
+                'Most subscribers': '订阅最多',
+                'Highest rated': '评分最高',
                 'Total mods': '模组总数',
                 'Alphabetical': '按名称排序',
             },
@@ -2995,6 +3091,53 @@ SITES.push({
             pages: ['docs'],
             selector: 'nav[class*="pagination-nav"]',
             dict: { 'Previous': '上一页', 'Next': '下一页' },
+        },
+        /* ---------------- 顶栏导航 / 平台折叠 / 区块标题 / 移动菜单（v1.0.14） ----------------
+         * 实机来源：https://mod.io/g/snowrunner 与 https://mod.io/g/snowrunner/m
+         * （独立干净 Chromium，v1.0.13 对照，这些文案仍是英文）。 */
+        {
+            /* 顶栏三项：<a class="mod-button-transition tw-group" href="/g">…Browse games</a>
+             * （/library → My library，/content → My content）。选择器钉在这三个站内落点上，
+             * 词库只有这三条固定标签；用户自己的收藏/内容列表标题、模组名不受影响。 */
+            pages: 'all',
+            selector: 'a.mod-button-transition[href="/g"], a.mod-button-transition[href="/library"], ' +
+                'a.mod-button-transition[href="/content"]',
+            dict: {
+                'Browse games': '浏览游戏',
+                'My library': '我的库',
+                'My content': '我的内容',
+            },
+        },
+        {
+            /* 平台折叠按钮的读屏标签：实机 <button aria-expanded class="… tw-cursor-default"
+             * aria-label="3 more platforms">。只翻这个固定模板，数字原样保留。 */
+            pages: 'all',
+            selector: 'button[aria-expanded].tw-cursor-default',
+            patterns: [[/^(\d+) more platforms$/, '还有 $1 个平台']],
+        },
+        {
+            /* 固定区块链接标题：<a href="/g/<game>/m?sort=trending">
+             *   <h6 class="tw-text-h6 tw-font-bold">Trending</h6></a>
+             * 实机同屏五条：Trending / Recently added / Top rated / Most popular / Last updated。
+             * 模组卡片的 /m/<slug> 链接是 UGC（ignore 里整棵保护），这里只认区块链接的 `?` 形态。 */
+            pages: ['game', 'mods', 'collection'],
+            selector: 'a[href*="/m?"] h6',
+            dict: {
+                'Trending': '热门趋势',
+                'Recently added': '最近添加',
+                'Top rated': '评分最高',
+                'Most popular': '最受欢迎',
+                'Last updated': '最后更新',
+            },
+        },
+        {
+            /* 移动端菜单触发按钮（游戏页与模组详情页各一处）：
+             *   <a class="tw-size-7 mod-button-transition …" href="#" title="mobile menu trigger">
+             * 选择器用**稳定结构**（mod-button-transition + tw-size-7 + href="#"），不用 title：
+             * title 被翻成中文后拿它当锚点会失配。词库只登记精确原文这一条。 */
+            pages: 'all',
+            selector: 'a.mod-button-transition.tw-size-7[href="#"]',
+            dict: { 'mobile menu trigger': '打开移动端菜单' },
         },
     ],
 
@@ -4626,6 +4769,12 @@ function communityPrefsStatus() {
  *   · 手选分区（含手选回第一档——站点会把 section 参数删掉）在该社区之后的返回/切页里保留，
  *     不再被改写成 All；清除手选（选 All，或在筛选区交互后 URL 既无 section 也无分类）恢复默认 All。
  *   · 记忆按社区 slug 存，跨社区不串；不按 pathname 永久钉死，所以回到裸 URL 不会只剩站方默认。
+ *
+ * 依赖列表（/c/<社区>/p/<作者>/<包>/dependants/）：站点同样默认第一档（排除 AI），?section=all 也是
+ * HTTP 200 且 SSR 两组控件都选中 All。这一页 head 的 canonical 是所属包详情（parent），因此：
+ *   · 目标路径只额外放行 …/dependants/（parent 正则得出，别的子路由一律不算）；
+ *   · canonical 判定额外接受「同包 parent」，跨包/跨社区仍判 stale（旧树）；
+ *   · 手选记忆按 `dependants:<parent>` 单独记账，不与社区页、其它包互串。
  * ========================================================================== */
 
 const SECTION_KEY = 'section';
@@ -4700,11 +4849,19 @@ const SectionGuard = {
 
 /* ---------------------------------------------------------------- URL 判定 */
 
-/** 只有社区首页 /c/<社区>/ 与作者列表 /c/<社区>/p/<作者>/ 是目标列表 */
+/** 依赖列表 /c/<社区>/p/<作者>/<包>/dependants/：返回所属包详情 parent 路径，否则 ''。
+ *  站点 head 的 canonical 指向 parent，所以只额外放行这一个路由。 */
+function sectionDependantsParent(pathname) {
+    const m = /^(\/c\/[^/]+\/p\/[^/]+\/[^/]+)\/dependants\/?$/.exec(typeof pathname === 'string' ? pathname : '');
+    return m ? m[1] : '';
+}
+
+/** 只有社区首页 /c/<社区>/、作者列表 /c/<社区>/p/<作者>/ 与依赖列表 …/dependants/ 是目标列表 */
 function sectionTargetPath(pathname) {
     const p = typeof pathname === 'string' ? pathname : '';
     if (/^\/c\/[^/]+\/?$/.test(p)) return p;
     if (/^\/c\/[^/]+\/p\/[^/]+\/?$/.test(p)) return p;
+    if (sectionDependantsParent(p)) return p;   // 仅 dependants：默认分区与社区页同为第一档，?section=all 也是 200
     return '';
 }
 
@@ -4712,6 +4869,14 @@ function sectionTargetPath(pathname) {
 function sectionCommunityKey(path) {
     const m = /^\/c\/([^/]+)/.exec(typeof path === 'string' ? path : '');
     return m ? m[1] : '';
+}
+
+/** 手选记忆的键：普通列表按社区 slug；dependants 页按所属包详情单独记账，
+ *  既不串社区页，也不串别的包。 */
+function sectionManualKey(path) {
+    const parent = sectionDependantsParent(path);
+    if (parent) return 'dependants:' + parent;
+    return sectionCommunityKey(path);
 }
 
 /**
@@ -4853,6 +5018,15 @@ function sectionCanonicalPath() {
 function sectionSamePath(a, b) {
     const norm = (p) => String(p || '').replace(/\/+$/, '');
     return norm(a) === norm(b);
+}
+
+/** canonical 是否属于当前文档：同路径，或 dependants 页的所属包详情（parent）。
+ *  跨包、跨社区仍不匹配 → 调用方判 stale（旧树）。没有 canonical 时由其余判定兜底。 */
+function sectionCanonicalMatches(canonical, path) {
+    if (!canonical) return true;
+    if (sectionSamePath(canonical, path)) return true;
+    const parent = sectionDependantsParent(path);
+    return !!parent && sectionSamePath(canonical, parent);
 }
 
 /** 列表外壳（计数/结果容器）是否已经解析出来：用于「本页没有分区」的早判 */
@@ -5018,7 +5192,7 @@ function sectionAttempt() {
     const search = sectionLiveSearch();
     if (search === null) { sectionStop(); sectionGuardRelease('unload'); return sectionStatus('unsupported', 'document 已卸载', ''); }
 
-    const key = sectionCommunityKey(path);
+    const key = sectionManualKey(path);
     const parsed = sectionParseSearch(search);
     const identity = sectionIdentity(path);
 
@@ -5069,9 +5243,10 @@ function sectionAttempt() {
     if (!document.body) return sectionStatus('waiting', 'document.body 未就绪', path);
 
     /* 旧 DOM 竞态守卫，必须在任何「选中值」判定之前：
-     * head 的 canonical 指向别的路由 = 当前 DOM 还是上一次路由的树。 */
+     * head 的 canonical 指向别的路由 = 当前 DOM 还是上一次路由的树。
+     * dependants 页的 canonical 是所属包详情（parent），两种都算「本文档」；跨包/跨社区仍判 stale。 */
     const canonical = sectionCanonicalPath();
-    if (canonical && !sectionSamePath(canonical, path)) {
+    if (!sectionCanonicalMatches(canonical, path)) {
         sectionSchedule();
         return sectionStatus('stale', 'DOM 仍属于上一个路由（canonical 不匹配），等待新树', path);
     }
@@ -5242,7 +5417,8 @@ function sectionWatchInteractions() {
     if (sectionWatchInteractions.done) return;
     sectionWatchInteractions.done = true;
 
-    const keyNow = () => sectionCommunityKey(sectionLivePath() || '');
+    /* 键与判定同口径：dependants 页按所属包详情单独记账，其它页仍是社区 slug */
+    const keyNow = () => sectionManualKey(sectionLivePath() || '');
 
     const onPick = (ev) => {
         try {
@@ -5429,6 +5605,70 @@ function nxPremiumPromoShell(el) {
     return false;
 }
 
+/* Nexus 页脚「支持 NEXUS MODS」独立块里的会员试用邀请（v1.0.14 实测，协调者 get-html 原样）：
+ *   <div class="… col-span-2 mt-4 mb-10 w-full space-y-4 sm:mt-0 sm:ml-auto sm:max-w-xs">
+ *     <div class="text-left">
+ *       <h3 class="text-title-sm text-neutral-strong mb-1">支持 NEXUS MODS</h3>
+ *       <a class="nxm-button nxm-button-premium w-full"
+ *          href="https://users.nexusmods.com/account/billing/premium"><svg …/><span>免费试用高级版</span></a>
+ *     </div>
+ *     …站点数据 / 服务器信息…                    ← 同一祖父节点里，不能整块隐藏
+ *   </div>
+ * 祖父节点还挂着站点数据与服务器信息，因此只标记 div.text-left 这一小块；判定逐条要求
+ *   ① 在 <footer> 内，且节点本身是 div.text-left；
+ *   ② 直接子标题 h1-h6.text-title-sm，文案是支撑栏标题（中英双态，汉化后为「支持 NEXUS MODS」）；
+ *   ③ 直接子 CTA 是 a.nxm-button.nxm-button-premium，落点为官方账单会员页（pathname 精确）；
+ *   ④ CTA 可见文案是实测试用标签（中英双态，汉化后为「免费试用高级版」）；
+ *   ⑤ 整块去掉标题与 CTA 之后不剩任何文字——多一个字的块（账单控件、说明正文）一律不动。
+ * 汉化与本规则互不影响：判定按中英双态比对，翻译开关任意状态下结论一致。 */
+const NX_FOOTER_PREMIUM_SHELL_SELECTOR = 'footer div.text-left';
+const NX_FOOTER_PREMIUM_HEADINGS = ['support nexus mods', '支持 nexus mods'];
+const NX_FOOTER_PREMIUM_LABELS = ['try premium for free', '免费试用高级版'];
+const NX_BILLING_PREMIUM_PATH = '/account/billing/premium';
+
+function nxCleanText(el) {
+    return (el && el.textContent ? el.textContent : '').replace(/\s+/g, ' ').trim();
+}
+
+/* 官方账单会员页：只认 https + users.nexusmods.com 这一台主机 + 精确 pathname；
+ * query/hash 不参与判定。其它 nexusmods.com 子域即使拼出同名路径也不算官方落点。 */
+function nxBillingPremiumHref(href) {
+    if (!href) return false;
+    let u = null;
+    try { u = new URL(href, location.href); } catch (e) { return false; }
+    if (u.protocol !== 'https:') return false;
+    if (String(u.hostname || '').toLowerCase() !== 'users.nexusmods.com') return false;
+    return u.pathname.replace(/\/+$/, '') === NX_BILLING_PREMIUM_PATH;
+}
+
+function nxFooterPremiumBlock(el) {
+    if (!el || el.tagName !== 'DIV' || !el.classList) return false;
+    if (!el.classList.contains('text-left')) return false;
+    try { if (!el.closest('footer')) return false; } catch (e) { return false; }
+    /* 直接子节点就两个：h3 标题 + 会员 CTA。多一个直接子（账单控件、数据列表、按钮）就不动。 */
+    if (!el.children || el.children.length !== 2) return false;
+    let heading = null;
+    let cta = null;
+    for (const child of el.children) {
+        if (!heading && child.tagName === 'H3' && child.classList &&
+            child.classList.contains('text-title-sm')) heading = child;
+        if (!cta && child.tagName === 'A' && child.classList &&
+            child.classList.contains('nxm-button') && child.classList.contains('nxm-button-premium')) cta = child;
+    }
+    if (!heading || !cta) return false;
+    const headingText = nxCleanText(heading).toLowerCase();
+    if (NX_FOOTER_PREMIUM_HEADINGS.indexOf(headingText) === -1) return false;
+    if (!nxBillingPremiumHref(cta.getAttribute('href'))) return false;
+    /* CTA 自身必须带可见试用文案：只有图标的同形按钮不算促销块，避免误隐藏功能控件 */
+    const label = nxCleanText(cta).toLowerCase();
+    if (NX_FOOTER_PREMIUM_LABELS.indexOf(label) === -1) return false;
+    const rest = nxCleanText(el).toLowerCase()
+        .replace(headingText, '')
+        .replace(label, '')
+        .replace(/\s+/g, '');
+    return rest === '';
+}
+
 /* ---- Thunderstore ----
  * 取证：GTFO 社区页 /c/gtfo/
  *   · .ad-container[data-cid^="nimbus-v2-"] —— NitroPay 广告位（React 渲染，禁止删除）
@@ -5534,7 +5774,10 @@ const CLEANUP_RULES = {
     nexus: {
         ads: NX_AD_SELECTORS.concat(NX_PROMO_SELECTORS, NX_PROMO_CTA_SELECTORS),
         /* guarded：选择器只定位候选外壳，require 逐条判定（见上面的会员促销外壳说明） */
-        guarded: [{ selector: NX_PREMIUM_SHELL_SELECTOR, require: nxPremiumPromoShell, why: 'premium-promo-shell' }],
+        guarded: [
+            { selector: NX_PREMIUM_SHELL_SELECTOR, require: nxPremiumPromoShell, why: 'premium-promo-shell' },
+            { selector: NX_FOOTER_PREMIUM_SHELL_SELECTOR, require: nxFooterPremiumBlock, why: 'footer-premium-block' },
+        ],
         banners: [],
     },
     thunderstore: { ads: TS_AD_SELECTORS.concat(TS_PROMO_SELECTORS), guarded: [], banners: [] },
@@ -6398,7 +6641,9 @@ function sectionGuardOnPathChange(before, after) {
     let parsed = null;
     try { parsed = sectionParseSearch(location.search || ''); } catch (e) { parsed = null; }
     if (!parsed || parsed.section !== null) { sectionGuardRelease('nav-route'); return; }
-    if (sectionManualGet(sectionCommunityKey(path)) !== null) { sectionGuardRelease('nav-route'); return; }
+    /* 手选键与判定一致：dependants 页用 `dependants:<parent>`，其它路由仍是社区 slug */
+    const manualKey = (typeof sectionManualKey === 'function') ? sectionManualKey(path) : sectionCommunityKey(path);
+    if (sectionManualGet(manualKey) !== null) { sectionGuardRelease('nav-route'); return; }
     sectionGuardInstall('nav', sectionIdentity(path));
 }
 

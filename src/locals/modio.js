@@ -52,7 +52,7 @@ SITES.push({
     skipPages: ['asset'],
 
     /* 合集页与游戏页共用同一套标签与卡片外壳，词条直接复用 game 组 */
-    alias: { collection: 'game' },
+    alias: { collection: 'game', mods: 'game' },
 
     detect(path, host) {
         /* 文档站（docs.mod.io，Docusaurus）：只装 docs 词条；静态资源与搜索索引不启动 */
@@ -66,6 +66,12 @@ SITES.push({
         if (/^\/(?:api|static|images|fonts|videos|srv|assets|download)(?:\/|$)/i.test(path)) return 'asset';
         if (/\.(?:json|js|mjs|css|map|png|jpe?g|webp|avif|gif|svg|ico|woff2?|zip|7z|rar|dll)$/i.test(path)) return 'asset';
         if (/^\/g\/?$/.test(path)) return 'games';
+        /* 游戏内模组列表 https://mod.io/g/<game>/m（无 slug 段）：v1.0.13 及以前落到 global 页型，
+         * 结果原生筛选（上线时间 / 平台 / 排序）与区块标题一条词库都没装载，整页仍是英文。
+         * 这是独立页型（mods），词库 alias 到 game，筛选枚举与区块标题在下面的 scoped 规则里
+         * 显式带上本页型；URL 判定只认「/g/<game>/m」与「/g/<game>/m/」，带 slug 的详情页
+         * 仍由下一条规则判成 mod（不在本次改动范围）。 */
+        if (/^\/g\/[^/]+\/m\/?$/.test(path)) return 'mods';
         if (/^\/g\/[^/]+\/m\//.test(path)) return 'mod';
         if (/^\/g\/[^/]+\/collections(?:\/|$)/.test(path)) return 'collection';
         if (/^\/g\/[^/]+\/?$/.test(path)) return 'game';
@@ -394,10 +400,18 @@ SITES.push({
          * 法律/条款正文与普通用户内容里恰好写成 All / Trending / Last week 的短词都不会被连带翻译。
          * option 的 value 属性一个字节都不动（引擎只改文本节点）。 */
         {
-            pages: ['games', 'game', 'collection'],
+            /* v1.0.14 增补（实机 https://mod.io/g/snowrunner/m，独立干净 Chromium，200）：
+             * 游戏内模组列表页有三组原生 <select>，实机取值为
+             *   上线时间 All / Today / Last week / Last month / Last 3 months / Last year
+             *   排序     Trending / Recently added / Last updated / Most popular /
+             *            Most subscribers / Highest rated / Alphabetical
+             * 因此把 `mods` 页型一并纳入本规则，并补 Today / Most subscribers / Highest rated 三条；
+             * option 的 value 属性（all / today / trending …）一个字节都不动。 */
+            pages: ['games', 'game', 'collection', 'mods'],
             selector: 'select option',
             dict: {
                 'All': '全部',
+                'Today': '今天',
                 'Last day': '最近一天',
                 'Last week': '最近一周',
                 'Last month': '最近一月',
@@ -407,6 +421,8 @@ SITES.push({
                 'Recently added': '最近添加',
                 'Last updated': '最后更新',
                 'Most popular': '最受欢迎',
+                'Most subscribers': '订阅最多',
+                'Highest rated': '评分最高',
                 'Total mods': '模组总数',
                 'Alphabetical': '按名称排序',
             },
@@ -498,6 +514,53 @@ SITES.push({
             pages: ['docs'],
             selector: 'nav[class*="pagination-nav"]',
             dict: { 'Previous': '上一页', 'Next': '下一页' },
+        },
+        /* ---------------- 顶栏导航 / 平台折叠 / 区块标题 / 移动菜单（v1.0.14） ----------------
+         * 实机来源：https://mod.io/g/snowrunner 与 https://mod.io/g/snowrunner/m
+         * （独立干净 Chromium，v1.0.13 对照，这些文案仍是英文）。 */
+        {
+            /* 顶栏三项：<a class="mod-button-transition tw-group" href="/g">…Browse games</a>
+             * （/library → My library，/content → My content）。选择器钉在这三个站内落点上，
+             * 词库只有这三条固定标签；用户自己的收藏/内容列表标题、模组名不受影响。 */
+            pages: 'all',
+            selector: 'a.mod-button-transition[href="/g"], a.mod-button-transition[href="/library"], ' +
+                'a.mod-button-transition[href="/content"]',
+            dict: {
+                'Browse games': '浏览游戏',
+                'My library': '我的库',
+                'My content': '我的内容',
+            },
+        },
+        {
+            /* 平台折叠按钮的读屏标签：实机 <button aria-expanded class="… tw-cursor-default"
+             * aria-label="3 more platforms">。只翻这个固定模板，数字原样保留。 */
+            pages: 'all',
+            selector: 'button[aria-expanded].tw-cursor-default',
+            patterns: [[/^(\d+) more platforms$/, '还有 $1 个平台']],
+        },
+        {
+            /* 固定区块链接标题：<a href="/g/<game>/m?sort=trending">
+             *   <h6 class="tw-text-h6 tw-font-bold">Trending</h6></a>
+             * 实机同屏五条：Trending / Recently added / Top rated / Most popular / Last updated。
+             * 模组卡片的 /m/<slug> 链接是 UGC（ignore 里整棵保护），这里只认区块链接的 `?` 形态。 */
+            pages: ['game', 'mods', 'collection'],
+            selector: 'a[href*="/m?"] h6',
+            dict: {
+                'Trending': '热门趋势',
+                'Recently added': '最近添加',
+                'Top rated': '评分最高',
+                'Most popular': '最受欢迎',
+                'Last updated': '最后更新',
+            },
+        },
+        {
+            /* 移动端菜单触发按钮（游戏页与模组详情页各一处）：
+             *   <a class="tw-size-7 mod-button-transition …" href="#" title="mobile menu trigger">
+             * 选择器用**稳定结构**（mod-button-transition + tw-size-7 + href="#"），不用 title：
+             * title 被翻成中文后拿它当锚点会失配。词库只登记精确原文这一条。 */
+            pages: 'all',
+            selector: 'a.mod-button-transition.tw-size-7[href="#"]',
+            dict: { 'mobile menu trigger': '打开移动端菜单' },
         },
     ],
 

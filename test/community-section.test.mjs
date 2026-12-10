@@ -9,6 +9,8 @@
  *     选 All 或清空筛选恢复默认；跨社区不串；返回裸 URL 不会被永久钉死
  *   · 分类（includedCategories / excludedCategories 多选）不被默认 All 抹掉；显式 section 优先
  *   · 包详情 / /packages / 其它站点 / 旧 DOM 竞态 / 幂等 / 不写 history
+ *   · 依赖列表 …/dependants/：head canonical 是所属包详情（parent），按 parent 放行；跨包/跨社区仍 stale；
+ *     不依赖包详情页判定；手选按 dependants:<parent> 单独记账，不与社区页或别的包互串
  *
  * 夹具按 2026-12-07 实测 SSR 结构抄录（Radix radio-group：button[role="radio"] + 隐藏 input；
  * 侧栏与 drawer 各一份分区组；计数在 .package-search__results 的 <p class="package-count"> 里）。
@@ -207,6 +209,12 @@ async function test(name, fn) {
 
 function status(env) {
     return env.w.__MODS_ZH__.section();
+}
+
+// status() 里的 manualSections 由 jsdom realm 构造，原型与 Node 不同，
+// 直接 deepStrictEqual 会因跨 realm 原型不等而失败；这里复制成 Node realm 的普通数组再比。
+function manualSections(env) {
+    return Array.from(status(env).manualSections, ([key, value]) => [key, value]);
 }
 
 function guardOn(env) {
@@ -596,6 +604,114 @@ await test('真路径变化：pushState 返回时就已挂遮挡（不等 tick�
     // 离开目标路由：同步撤掉
     env.w.history.pushState({ key: 'nav2', idx: 4 }, '', '/communities/');
     assert.strictEqual(guardOn(env), false, '离开目标路由应同步解除遮挡');
+});
+
+/* ---------------- 依赖列表 /c/<社区>/p/<作者>/<包>/dependants/ ---------------- */
+
+const DEP_PARENT = '/c/gtfo/p/Dinorush/ThermalAlignFix';
+const DEP_PATH = DEP_PARENT + '/dependants/';
+const DEP_CANONICAL = 'https://thunderstore.io' + DEP_PARENT + '/';
+
+await test('依赖列表：canonical 是所属包详情（parent）时照常补 All，两组控件都还是第一档', async () => {
+    const env = boot({ url: 'https://thunderstore.io' + DEP_PATH, canonical: DEP_CANONICAL, sections: GTFO_SECTIONS, shell: true });
+    const st = status(env);
+    assert.strictEqual(st.section, 'applied', st.section + ' / ' + st.reason);
+    assert.strictEqual(st.target, DEP_PATH + '?section=all');
+    assert.strictEqual(env.nav.length, 1, '实际导航 ' + env.nav.length);
+    // 侧栏 + drawer 两组控件都停在「排除 AI」：这一页默认就是第一档（与真实 SSR 一致）
+    assert.strictEqual(env.d.querySelectorAll('label.radio-group__label--selected').length, 2);
+    // 无尾斜杠的 dependants 同样放行，只追加 query
+    const env2 = boot({
+        url: 'https://thunderstore.io' + DEP_PARENT + '/dependants',
+        canonical: DEP_CANONICAL, sections: GTFO_SECTIONS, shell: true,
+    });
+    assert.strictEqual(status(env2).section, 'applied', status(env2).reason);
+    assert.strictEqual(status(env2).target, DEP_PARENT + '/dependants?section=all');
+});
+
+await test('依赖列表：canonical 是别的包 / 别的社区时判 stale，不导航且继续遮挡', async () => {
+    const canonicals = [
+        'https://thunderstore.io/c/gtfo/p/BepInEx/BepInExPack/',              // 别的包
+        'https://thunderstore.io/c/riskofrain2/p/Dinorush/ThermalAlignFix/',  // 同包名、别的社区
+    ];
+    for (const canonical of canonicals) {
+        const env = boot({ url: 'https://thunderstore.io' + DEP_PATH, canonical, sections: GTFO_SECTIONS, shell: true, guardTtl: 5000 });
+        assert.strictEqual(status(env).section, 'stale', canonical + ' → ' + status(env).section);
+        assert.strictEqual(env.nav.length, 0, canonical + ' 不应导航');
+        assert.strictEqual(guardOn(env), true, canonical + ' 旧树仍应遮挡');
+    }
+});
+
+await test('依赖列表：显式 section 优先（不补 All），分类/页码/hash 原样保留', async () => {
+    const explicitUrl = 'https://thunderstore.io' + DEP_PATH + '?includedCategories=3031&section=' + GTFO_RUNDOWNS + '#list';
+    const env = boot({ url: explicitUrl, canonical: DEP_CANONICAL, sections: GTFO_SECTIONS, shell: true });
+    assert.strictEqual(status(env).section, 'explicit');
+    assert.strictEqual(env.nav.length, 0);
+    assert.strictEqual(guardOn(env), false);
+    // 显式值按 dependants 路径记账，不写进社区键
+    assert.deepStrictEqual(manualSections(env), [['dependants:' + DEP_PARENT, GTFO_RUNDOWNS]]);
+
+    const plainUrl = 'https://thunderstore.io' + DEP_PATH + '?includedCategories=3031&page=2#mods';
+    const env2 = boot({ url: plainUrl, canonical: DEP_CANONICAL, sections: GTFO_SECTIONS, shell: true });
+    const st2 = status(env2);
+    assert.strictEqual(st2.section, 'applied', st2.reason);
+    assert.strictEqual(st2.target, DEP_PATH + '?includedCategories=3031&page=2&section=all#mods');
+});
+
+await test('依赖列表手选作用域：只影响该包 dependants，社区页与别的包照旧补 All', async () => {
+    const env = boot({ url: 'https://thunderstore.io' + DEP_PATH, canonical: DEP_CANONICAL, sections: GTFO_SECTIONS, shell: true, guardNav: 5000 });
+    assert.strictEqual(env.nav.length, 1);
+    const btn = env.d.querySelector('button[role="radio"][value="' + GTFO_RUNDOWNS + '"]');
+    btn.dispatchEvent(new env.w.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await wait(40);
+    assert.deepStrictEqual(manualSections(env), [['dependants:' + DEP_PARENT, GTFO_RUNDOWNS]], '手选应按 dependants 路径记账');
+    // 同一社区首页：键不同，照旧补 All
+    await navigate(env, {
+        url: '/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true,
+        state: { key: 'dep-home', idx: 2 },
+    });
+    assert.strictEqual(status(env).section, 'applied', status(env).reason);
+    assert.strictEqual(env.nav.length, 2, '实际 ' + env.nav.length);
+    // 同包 dependants：手选保留，不再改写
+    await navigate(env, {
+        url: DEP_PATH, canonical: DEP_CANONICAL, sections: GTFO_SECTIONS, shell: true,
+        state: { key: 'dep-back', idx: 3 },
+    });
+    assert.strictEqual(status(env).section, 'manual', status(env).reason);
+    assert.strictEqual(env.nav.length, 2, '手选的 dependants 不应再补 All，实际 ' + env.nav.length);
+    // 别的包的 dependants：不同键，照旧补 All
+    await navigate(env, {
+        url: '/c/gtfo/p/BepInEx/BepInExPack/dependants/',
+        canonical: 'https://thunderstore.io/c/gtfo/p/BepInEx/BepInExPack/',
+        sections: GTFO_SECTIONS, shell: true, state: { key: 'dep-other', idx: 4 },
+    });
+    assert.strictEqual(status(env).section, 'applied', status(env).reason);
+    assert.strictEqual(env.nav.length, 3, '实际 ' + env.nav.length);
+    assert.strictEqual(status(env).target, '/c/gtfo/p/BepInEx/BepInExPack/dependants/?section=all');
+    assert.deepStrictEqual(manualSections(env), [['dependants:' + DEP_PARENT, GTFO_RUNDOWNS]], '别的包不得串用该手选');
+});
+
+await test('依赖列表的详情/兄弟路由仍不是目标：包详情、versions、dependants/extra', async () => {
+    const urls = [
+        'https://thunderstore.io' + DEP_PARENT + '/',
+        'https://thunderstore.io' + DEP_PARENT + '/versions/',
+        'https://thunderstore.io' + DEP_PATH + 'extra/',
+    ];
+    for (const url of urls) {
+        const env = boot({ url, canonical: url, sections: GTFO_SECTIONS, shell: true });
+        assert.strictEqual(status(env).section, 'unsupported', url + ' → ' + status(env).section);
+        assert.strictEqual(env.nav.length, 0, url);
+        assert.strictEqual(guardOn(env), false, url);
+    }
+});
+
+await test('真路径变化到 dependants：pushState 返回时已挂遮挡，离开即解除', async () => {
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/?section=all', canonical: 'https://thunderstore.io/c/gtfo/', sections: allChecked(GTFO_SECTIONS), shell: true, guardNav: 5000 });
+    assert.strictEqual(guardOn(env), false, '起始页是 All，不应遮挡');
+    env.w.history.pushState({ key: 'to-dependants', idx: 2 }, '', DEP_PATH);
+    assert.strictEqual(guardOn(env), true, 'pushState 返回时必须已挂遮挡（route 守卫覆盖新路由）');
+    env.w.history.pushState({ key: 'to-detail', idx: 3 }, '', DEP_PARENT + '/');
+    assert.strictEqual(guardOn(env), false, '离开目标路由应同步解除');
 });
 
 console.log(passed + ' passed, ' + failures.length + ' failed');

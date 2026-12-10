@@ -636,3 +636,74 @@ SPA 动态插入推广条补标、关闭后标记与样式一起撤除；Nexus �
   处理（不翻）；若站点把某个标签升级为站方枚举，需要重新取证再补。
 - 页尾 CTA 的最终可见性依赖广告净化开关；汉化开关与广告净化开关是两个独立开关，
   两者任意组合下 CTA 都不应误伤首屏 hero（已有近邻反例用例）。
+
+## v1.0.14 · 被依赖项默认全部、两站界面汉化与页脚试用邀请净化（2026-12）
+
+取证（真实页面 DOM / 实机取样，逐条记录在 `docs/evidence/nexus-chrome-2026-12.md` 与
+`docs/evidence/modio-2026-12.md` §9）：
+
+| 页面 / 位置 | 方式 | 结论落在 |
+| --- | --- | --- |
+| Nexus Skyrim SE 浏览页页头无障碍跳转链接 | bsk 真实 `focus` 后可见，`href="#mainContent"` | `nexus-chrome-2026-12.md` §1 |
+| Nexus 页脚 Instagram 图标 | 新旧两套页面实采，落点 `instagram.com/nexusmodsofficial` | §2 |
+| Nexus 旧版文件页导航与账户菜单齿轮 | 实采原生 `title` / `alt` 原值 | §3 |
+| Nexus 合集卡片徽章（`a:has(p.bg-info-weak)` 双重确认） | bsk 选择器确认 + 真实悬停 | §4 |
+| Nexus 徽章悬停提示 | 运行中只读 React `props.children` 取回英文原文 | §5 |
+| Nexus 页脚「支持 NEXUS MODS」试用块 | `get-html` 原样片段 | §6 |
+| mod.io `/g/snowrunner/m` | 独立干净 Chromium，HTTP 200；三组原生 `<select>` 与真实 option value | `modio-2026-12.md` §9 |
+| Thunderstore GTFO ThermalAlignFix 被依赖项页 | SSR 对照、独立 Chromium 逐帧检查与实点 | 裸路由默认第一分区，`?section=all` 后两组控件都选中全部 |
+
+### 1. 改动
+
+- Thunderstore 被依赖项列表复用现有默认分区逻辑。页面的 canonical 指向所属模组详情页，手选分区按包记忆。已有显式分区、分类、页码和锚点保留。
+
+- `src/locals/nexus.js`：页头 `header a[href="#mainContent"]` 两条跳转链接文案；页脚
+  `footer a[href="https://www.instagram.com/nexusmodsofficial"]` 的 `title`；旧页导航
+  `a.headlogo, .nav-interact.rj-notifications, .nav-interact.rj-messages` 三条 `title`、
+  `img[src*="preferences-cog.svg"]` 的 `Notification preferences`；合集徽章规则从
+  `p[class*="bg-info-weak"]` 改为 `p.bg-info-weak.text-info-50` **并补 `allow`**（补上穿过
+  `[href*="/collections/"]` ignore 的通道，这是 v1.0.13 徽章没翻到的真实原因）并新增 `Top pick`；
+  新增 `div.z-tooltip[role="tooltip"]` 的两条完整官方提示句。
+- `src/locals/modio.js`：`detect()` 新增 `mods` 页型（`/g/<game>/m`、`/g/<game>/m/`），`alias` 到 `game`；
+  `select option` 规则的 `pages` 增加 `mods` 并补 `Today` / `Most subscribers` / `Highest rated`；
+  新增四条 scoped 规则（顶栏 `/g` `/library` `/content` 三项、`button[aria-expanded].tw-cursor-default`
+  的 `N more platforms`、`a[href*="/m?"] h6` 五条区块标题、`a.mod-button-transition.tw-size-7[href="#"]`
+  的 `mobile menu trigger`）。
+- `src/cleanup.js`：Nexus 新增第二条 guarded 规则 `footer div.text-left` + `nxFooterPremiumBlock()`
+  （`h3.text-title-sm` 支撑栏标题 + `a.nxm-button.nxm-button-premium` 精确落点
+  `https://users.nexusmods.com/account/billing/premium` + 可见试用标签 + 直接子恰好两个 + 去掉标题与
+  CTA 后无剩余文字）。既有 `div.bg-premium-weak` 规则保留。
+- 版本：`package.json` / `package-lock.json` → `1.0.14`；README 词条口径更新为
+  Thunderstore 615 / Nexus 584（dict 508 + scoped 153）/ mod.io 195（dict 145 + scoped 62），合计 1394。
+
+### 2. 校验（本轮实际运行）
+
+| 校验 | 结果 |
+| --- | --- |
+| `node --check src/cleanup.js`、`src/locals/nexus.js`、`src/locals/modio.js` | rc=0 |
+| `node build.mjs` + `node --check dist/mods-zh.user.js` | rc=0，版本 `1.0.14` |
+| `node test/browser.test.mjs` | **80 passed, 0 failed**（v1.0.13 为 78，新增 2 条） |
+| `node test/modio.test.mjs` | **21 passed, 0 failed**（v1.0.13 为 20，新增 1 条） |
+| `node test/cleanup.test.mjs` | **21 passed, 0 failed**（v1.0.13 为 20，新增 1 条） |
+| `node test/community-section.test.mjs` | **35 passed, 0 failed**，新增 6 项被依赖项路由回归 |
+| `npm run verify` | 退出码 0，8 份覆盖快照未命中均为 0，重建 SHA-256 一致 |
+| `git diff --check` | rc=0 |
+
+新增用例：
+
+| 用例 | 覆盖点 |
+| --- | --- |
+| `browser.test.mjs` 页头跳转链接 / 页脚 Instagram / 旧页导航 `title` | 页头 `Skip to content` 与 `href` 不变；`<main>` 里同 `href` 的同名锚点不翻；页脚 Instagram `title` 翻译而页外同名链接标题不动；既有 X 口径保持；`headlogo` / 通知 / 私信 / 齿轮 `title` 翻译且齿轮 `alt` 原样；描述正文不翻 |
+| `browser.test.mjs` 合集卡片徽章与徽章提示 | `<a href="…/collections/abc">` 内 `p.bg-info-weak.text-info-50` 的 `Top pick` → 精选；同卡 `data-e2eid` 标题/摘要与正文同句保持英文；`.z-tooltip` 两整句翻译 |
+| `modio.test.mjs` 游戏内模组列表 `/g/snowrunner/m` | 两组 `<select>` 文本逐项（含 `Today` / `Most subscribers` / `Highest rated`）与真实 `option.value` 一字不动；顶栏三项、`3 more platforms`（数字保留）、五条区块标题、`mobile menu trigger`；模组卡片标题与作者链接、正文同名单词不翻 |
+| `cleanup.test.mjs` 页脚试用邀请块 | `h3 + 会员 CTA` 的 `div.text-left` 被标记，祖父数据块/账单控件/伪子域落点/无文字图标/标题不符的块全部不标记且节点不删，关闭净化标记与样式一并还原 |
+
+独立 Chromium 核对了发布产物。Thunderstore 直接打开和从详情点入都未采到旧分区结果帧，分别采到 23 帧和 22 帧 All。该页实测 All 有 8 条结果，手选「不含 AI」后有 4 条。历史回退回到 All 条目。mod.io 在实页切换排序并核对 `subscribers_total` 与原文恢复。Nexus 使用实采 DOM 回放检查焦点、悬停、提示就地更新和两个开关。
+
+### 3. 未验证（如实记录）
+
+- `alt` 不在引擎属性白名单，`User avatar`（mod.io 登录头像，两处响应式结构）与 Nexus 通知齿轮的 `alt`
+  仍是英文，只影响读屏；本轮不扩 `alt` 通道（全局放开会把 UGC 图片替代文本一并卷入）。
+- Nexus 主站匿名抓取仍返回 403，上述结论来自真实页面 DOM 回放与实机取样（含 bsk 真实 focus / hover），
+  不宣称全站 live 覆盖；合集媒体页选项、文件页分组动作等 v1.0.13 起就未复验的部分状态不变。
+- mod.io 平台折叠层（点开 `3 more platforms` 后的平台清单）本轮未取证，只翻按钮的读屏标签。

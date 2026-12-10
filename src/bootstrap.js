@@ -193,7 +193,9 @@ function sectionGuardOnPathChange(before, after) {
     let parsed = null;
     try { parsed = sectionParseSearch(location.search || ''); } catch (e) { parsed = null; }
     if (!parsed || parsed.section !== null) { sectionGuardRelease('nav-route'); return; }
-    if (sectionManualGet(sectionCommunityKey(path)) !== null) { sectionGuardRelease('nav-route'); return; }
+    /* 手选键与判定一致：dependants 页用 `dependants:<parent>`，其它路由仍是社区 slug */
+    const manualKey = (typeof sectionManualKey === 'function') ? sectionManualKey(path) : sectionCommunityKey(path);
+    if (sectionManualGet(manualKey) !== null) { sectionGuardRelease('nav-route'); return; }
     sectionGuardInstall('nav', sectionIdentity(path));
 }
 

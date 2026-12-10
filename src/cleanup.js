@@ -122,6 +122,70 @@ function nxPremiumPromoShell(el) {
     return false;
 }
 
+/* Nexus 页脚「支持 NEXUS MODS」独立块里的会员试用邀请（v1.0.14 实测，协调者 get-html 原样）：
+ *   <div class="… col-span-2 mt-4 mb-10 w-full space-y-4 sm:mt-0 sm:ml-auto sm:max-w-xs">
+ *     <div class="text-left">
+ *       <h3 class="text-title-sm text-neutral-strong mb-1">支持 NEXUS MODS</h3>
+ *       <a class="nxm-button nxm-button-premium w-full"
+ *          href="https://users.nexusmods.com/account/billing/premium"><svg …/><span>免费试用高级版</span></a>
+ *     </div>
+ *     …站点数据 / 服务器信息…                    ← 同一祖父节点里，不能整块隐藏
+ *   </div>
+ * 祖父节点还挂着站点数据与服务器信息，因此只标记 div.text-left 这一小块；判定逐条要求
+ *   ① 在 <footer> 内，且节点本身是 div.text-left；
+ *   ② 直接子标题 h1-h6.text-title-sm，文案是支撑栏标题（中英双态，汉化后为「支持 NEXUS MODS」）；
+ *   ③ 直接子 CTA 是 a.nxm-button.nxm-button-premium，落点为官方账单会员页（pathname 精确）；
+ *   ④ CTA 可见文案是实测试用标签（中英双态，汉化后为「免费试用高级版」）；
+ *   ⑤ 整块去掉标题与 CTA 之后不剩任何文字——多一个字的块（账单控件、说明正文）一律不动。
+ * 汉化与本规则互不影响：判定按中英双态比对，翻译开关任意状态下结论一致。 */
+const NX_FOOTER_PREMIUM_SHELL_SELECTOR = 'footer div.text-left';
+const NX_FOOTER_PREMIUM_HEADINGS = ['support nexus mods', '支持 nexus mods'];
+const NX_FOOTER_PREMIUM_LABELS = ['try premium for free', '免费试用高级版'];
+const NX_BILLING_PREMIUM_PATH = '/account/billing/premium';
+
+function nxCleanText(el) {
+    return (el && el.textContent ? el.textContent : '').replace(/\s+/g, ' ').trim();
+}
+
+/* 官方账单会员页：只认 https + users.nexusmods.com 这一台主机 + 精确 pathname；
+ * query/hash 不参与判定。其它 nexusmods.com 子域即使拼出同名路径也不算官方落点。 */
+function nxBillingPremiumHref(href) {
+    if (!href) return false;
+    let u = null;
+    try { u = new URL(href, location.href); } catch (e) { return false; }
+    if (u.protocol !== 'https:') return false;
+    if (String(u.hostname || '').toLowerCase() !== 'users.nexusmods.com') return false;
+    return u.pathname.replace(/\/+$/, '') === NX_BILLING_PREMIUM_PATH;
+}
+
+function nxFooterPremiumBlock(el) {
+    if (!el || el.tagName !== 'DIV' || !el.classList) return false;
+    if (!el.classList.contains('text-left')) return false;
+    try { if (!el.closest('footer')) return false; } catch (e) { return false; }
+    /* 直接子节点就两个：h3 标题 + 会员 CTA。多一个直接子（账单控件、数据列表、按钮）就不动。 */
+    if (!el.children || el.children.length !== 2) return false;
+    let heading = null;
+    let cta = null;
+    for (const child of el.children) {
+        if (!heading && child.tagName === 'H3' && child.classList &&
+            child.classList.contains('text-title-sm')) heading = child;
+        if (!cta && child.tagName === 'A' && child.classList &&
+            child.classList.contains('nxm-button') && child.classList.contains('nxm-button-premium')) cta = child;
+    }
+    if (!heading || !cta) return false;
+    const headingText = nxCleanText(heading).toLowerCase();
+    if (NX_FOOTER_PREMIUM_HEADINGS.indexOf(headingText) === -1) return false;
+    if (!nxBillingPremiumHref(cta.getAttribute('href'))) return false;
+    /* CTA 自身必须带可见试用文案：只有图标的同形按钮不算促销块，避免误隐藏功能控件 */
+    const label = nxCleanText(cta).toLowerCase();
+    if (NX_FOOTER_PREMIUM_LABELS.indexOf(label) === -1) return false;
+    const rest = nxCleanText(el).toLowerCase()
+        .replace(headingText, '')
+        .replace(label, '')
+        .replace(/\s+/g, '');
+    return rest === '';
+}
+
 /* ---- Thunderstore ----
  * 取证：GTFO 社区页 /c/gtfo/
  *   · .ad-container[data-cid^="nimbus-v2-"] —— NitroPay 广告位（React 渲染，禁止删除）
@@ -227,7 +291,10 @@ const CLEANUP_RULES = {
     nexus: {
         ads: NX_AD_SELECTORS.concat(NX_PROMO_SELECTORS, NX_PROMO_CTA_SELECTORS),
         /* guarded：选择器只定位候选外壳，require 逐条判定（见上面的会员促销外壳说明） */
-        guarded: [{ selector: NX_PREMIUM_SHELL_SELECTOR, require: nxPremiumPromoShell, why: 'premium-promo-shell' }],
+        guarded: [
+            { selector: NX_PREMIUM_SHELL_SELECTOR, require: nxPremiumPromoShell, why: 'premium-promo-shell' },
+            { selector: NX_FOOTER_PREMIUM_SHELL_SELECTOR, require: nxFooterPremiumBlock, why: 'footer-premium-block' },
+        ],
         banners: [],
     },
     thunderstore: { ads: TS_AD_SELECTORS.concat(TS_PROMO_SELECTORS), guarded: [], banners: [] },

@@ -2909,6 +2909,74 @@ await test('Nexus 合集页：游戏名保留、后缀与说明/徽章中文化�
     dom.window.close();
 });
 
+/* 页头无障碍跳转链接 / 旧页导航 title / 页脚 Instagram（v1.0.14 实机项） */
+const NX_CHROME_HTML = `<!DOCTYPE html><html><body>
+  <header aria-label="Header">
+    <a href="#mainContent" class="sr-only focus:opacity-100" id="skip">Skip to content</a>
+    <a class="headlogo" href="/" title="Nexus Mods home" id="logo">Nexus Mods</a>
+    <a class="nav-interact rj-notifications" href="/notifications" title="You have unread notifications" id="bell"><svg></svg></a>
+    <a class="nav-interact rj-messages" href="/messages" title="View forum messages" id="mail"><svg></svg></a>
+    <button class="nav-interact" id="gear"><img src="/assets/images/icons/notifications/preferences-cog.svg" alt="Notification preferences" title="Notification preferences"></button>
+  </header>
+  <main>
+    <a href="#mainContent" id="main-skip">Skip to content</a>
+    <a href="https://www.instagram.com/nexusmodsofficial" title="Follow us on Instagram" id="ugc-insta">@someone</a>
+    <div class="mod-description" id="ugc-desc">Skip to content is written here by the author.</div>
+  </main>
+  <footer aria-label="Desktop footer">
+    <a href="https://www.instagram.com/nexusmodsofficial" title="Follow us on Instagram" id="footer-insta"><svg></svg></a>
+    <a href="https://x.com/nexusmods" title="Follow us on X" id="footer-x"><svg></svg></a>
+  </footer>
+</body></html>`;
+
+await test('页头跳转链接、页脚 Instagram 与旧页导航 title 翻译，页外同名锚点与正文原文不动', async () => {
+    const dom = boot(NX_CHROME_HTML, 'https://www.nexusmods.com/games/skyrimspecialedition/mods/');
+    const d = dom.window.document;
+    assert.strictEqual(d.getElementById('skip').textContent, '跳到主要内容', '页头 Skip to content 未翻译');
+    assert.strictEqual(d.getElementById('skip').getAttribute('href'), '#mainContent', '跳转链接 href 不得改动');
+    assert.strictEqual(d.getElementById('main-skip').textContent, 'Skip to content', '正文区的同名锚点不得翻译');
+    assert.strictEqual(d.getElementById('footer-insta').getAttribute('title'), '关注 Instagram', '页脚 Instagram 标题未翻译');
+    assert.strictEqual(d.getElementById('ugc-insta').getAttribute('title'), 'Follow us on Instagram',
+        '页脚外的同名链接标题不得翻译');
+    assert.strictEqual(d.getElementById('footer-x').getAttribute('title'), '关注 X', '既有 X 标题口径应保持');
+    assert.strictEqual(d.getElementById('logo').getAttribute('title'), 'Nexus Mods 首页', '旧页 headlogo 标题未翻译');
+    assert.strictEqual(d.getElementById('bell').getAttribute('title'), '你有未读通知', '通知图标标题未翻译');
+    assert.strictEqual(d.getElementById('mail').getAttribute('title'), '查看论坛消息', '私信图标标题未翻译');
+    const gear = d.querySelector('#gear img');
+    assert.strictEqual(gear.getAttribute('title'), '通知偏好设置', '通知齿轮 title 未翻译');
+    assert.strictEqual(gear.getAttribute('alt'), 'Notification preferences', 'alt 不在属性白名单，应保持原文');
+    assert.strictEqual(d.getElementById('ugc-desc').textContent, 'Skip to content is written here by the author.',
+        '描述正文不得翻译');
+    dom.window.close();
+});
+
+/* 合集卡片里的官方徽章（徽章在 a[href*="/collections/"] 内，命中合集链接 ignore）与徽章提示 */
+const NX_COLLECTION_CARD_HTML = `<!DOCTYPE html><html><body>
+  <h1><span>Skyrim Special Edition collections</span></h1>
+  <a class="relative block" href="https://www.nexusmods.com/games/skyrimspecialedition/collections/abc" id="col-card">
+    <p class="text-title-xs flex items-center gap-x-0.5 rounded-b px-1.5 py-1 bg-info-weak text-info-50 rounded-b-xs"><svg></svg><span class="px-0.5 leading-5" id="card-badge">Top pick</span></p>
+    <h2 data-e2eid="mod-tile-title" id="card-title">Easy install</h2>
+    <p data-e2eid="mod-tile-summary" id="card-summary">Highly reliable setup and install.</p>
+  </a>
+  <div id="_r_1_"><div class="z-tooltip" role="tooltip"><span id="tip-easy">Highly reliable setup and install.</span></div></div>
+  <div id="_r_2_"><div class="z-tooltip" role="tooltip"><span id="tip-top">Handpicked by Nexus Mods for quality and reliability.</span></div></div>
+  <p id="body-top">Handpicked by Nexus Mods for quality and reliability.</p>
+</body></html>`;
+
+await test('合集卡片徽章穿过合集链接 ignore 定域翻译，卡片标题/摘要与正文同句保持原文，徽章提示按整句翻译', async () => {
+    const dom = boot(NX_COLLECTION_CARD_HTML, 'https://www.nexusmods.com/games/skyrimspecialedition/collections');
+    const d = dom.window.document;
+    assert.strictEqual(d.getElementById('card-badge').textContent, '精选', 'Top pick 徽章未翻译');
+    assert.strictEqual(d.getElementById('card-title').textContent, 'Easy install', '卡片标题属 UGC，不得翻译');
+    assert.strictEqual(d.getElementById('card-summary').textContent, 'Highly reliable setup and install.',
+        '卡片摘要属 UGC，不得翻译');
+    assert.strictEqual(d.getElementById('tip-easy').textContent, '安装与配置高度可靠。', 'Easy install 提示未翻译');
+    assert.strictEqual(d.getElementById('tip-top').textContent, '由 Nexus Mods 精心挑选，品质可靠。', 'Top pick 提示未翻译');
+    assert.strictEqual(d.getElementById('body-top').textContent,
+        'Handpicked by Nexus Mods for quality and reliability.', '提示句只应在 z-tooltip 内翻译');
+    dom.window.close();
+});
+
 console.log('\n' + passed + ' passed, ' + failures.length + ' failed');
 if (failures.length) {
     for (const f of failures) console.error('\n--- ' + f.name + '\n' + (f.error && f.error.stack || f.error));

@@ -595,6 +595,69 @@ await test('Nexus：会员促销外壳（bg-premium-weak + 官方 CTA）被隐�
     dom.window.close();
 });
 
+/* 页脚「支持 NEXUS MODS」独立块的会员试用邀请（v1.0.14）：只隐藏「h3 + 会员 CTA」两子块的
+ * div.text-left；祖父节点里的站点数据/服务器信息、账单控件、无文字图标按钮、
+ * 以及同名路径但非 users.nexusmods.com 的伪落点全部不动。 */
+const NEXUS_FOOTER_PREMIUM_HTML = `<!DOCTYPE html><html><head></head><body>
+  <header aria-label="Header"><nav><a id="account-menu" href="https://users.nexusmods.com/account">Account</a></nav></header>
+  <main>
+    <div class="mod-description" id="ugc-premium">Support Nexus Mods with a free trial if you like.</div>
+  </main>
+  <footer aria-label="Desktop footer">
+    <div class="col-span-2 mt-4 mb-10 w-full space-y-4 sm:mt-0 sm:ml-auto sm:max-w-xs" id="footer-col">
+      <div class="text-left" id="footer-promo">
+        <h3 class="text-title-sm text-neutral-strong mb-1">Support Nexus Mods</h3>
+        <a class="nxm-button nxm-button-premium w-full" id="footer-promo-cta"
+           href="https://users.nexusmods.com/account/billing/premium?ref=footer"><svg></svg><span>Try premium for free</span></a>
+      </div>
+      <dl class="space-y-4" id="footer-data"><dt>NETWORK STATS</dt><dd>Members 79,608,318</dd><dt>Server info</dt><dd>EU</dd></dl>
+    </div>
+    <div class="text-left" id="footer-billing">
+      <h3 class="text-title-sm text-neutral-strong mb-1">Support Nexus Mods</h3>
+      <a class="nxm-button nxm-button-premium w-full" id="billing-cta"
+         href="https://users.nexusmods.com/account/billing/premium"><svg></svg><span>Try premium for free</span></a>
+      <button class="btn" id="manage-billing">Manage billing</button>
+    </div>
+    <div class="text-left" id="footer-lookalike">
+      <h3 class="text-title-sm text-neutral-strong mb-1">Support Nexus Mods</h3>
+      <a class="nxm-button nxm-button-premium w-full" id="lookalike-cta"
+         href="https://evil.nexusmods.com/account/billing/premium"><svg></svg><span>Try premium for free</span></a>
+    </div>
+    <div class="text-left" id="footer-icononly">
+      <h3 class="text-title-sm text-neutral-strong mb-1">Support Nexus Mods</h3>
+      <a class="nxm-button nxm-button-premium w-full" id="icononly-cta"
+         href="https://users.nexusmods.com/account/billing/premium"><svg></svg></a>
+    </div>
+    <div class="text-left" id="footer-plain">
+      <h3 class="text-title-sm text-neutral-strong mb-1">Community links</h3>
+      <a class="nxm-button nxm-button-premium w-full" id="plain-cta"
+         href="https://users.nexusmods.com/account/billing/premium"><svg></svg><span>Try premium for free</span></a>
+    </div>
+  </footer>
+</body></html>`;
+
+await test('Nexus：页脚试用邀请独立块被隐藏，祖父数据块/账单控件/伪落点/无文字图标都不动，关闭即还原', async () => {
+    const dom = boot(NEXUS_FOOTER_PREMIUM_HTML, 'https://www.nexusmods.com/games/skyrimspecialedition/mods/');
+    const d = dom.window.document;
+    await wait(80);
+    const css = d.querySelector('style#mods-zh-cleanup').textContent;
+    assert.ok(!css.includes('footer div.text-left{'), 'CSS 不得只按 footer div.text-left 直接隐藏');
+    assert.strictEqual(d.getElementById('footer-promo').getAttribute('data-modszh-cleanup'), 'ad',
+        '页脚 h3 + 会员 CTA 的独立块应被隐藏');
+    for (const id of ['footer-col', 'footer-data', 'footer-billing', 'manage-billing',
+        'footer-lookalike', 'footer-icononly', 'footer-plain', 'account-menu', 'ugc-premium']) {
+        assert.strictEqual(d.getElementById(id).hasAttribute('data-modszh-cleanup'), false, id + ' 不应被标记');
+    }
+    for (const id of ['footer-promo-cta', 'billing-cta', 'lookalike-cta', 'icononly-cta', 'plain-cta']) {
+        assert.strictEqual(d.getElementById(id).hasAttribute('data-modszh-cleanup'), false, id + ' CTA 自身不应被标记');
+    }
+    assert.strictEqual(d.getElementById('footer-promo').isConnected, true, '节点不得被删除');
+    dom.window.__MODS_ZH__.setCleanupEnabled(false);
+    assert.strictEqual(d.getElementById('footer-promo').hasAttribute('data-modszh-cleanup'), false, '关闭后标记必须还原');
+    assert.strictEqual(d.querySelector('style#mods-zh-cleanup'), null);
+    dom.window.close();
+});
+
 /* 关闭还原 ab 的三种原始状态（有效原值 / 已过期原值 / 原本不存在）
  * 用完整 served writer 原文的等价体（含 Cookies.get/set、expiry、NexusConsent 门禁）重放。 */
 await test('ab 还原：有效原值 1|<exp> 在关闭后逐字节写回；过期原值不续命；原本不存在则删除', async () => {

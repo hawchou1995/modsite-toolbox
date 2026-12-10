@@ -1183,6 +1183,21 @@ SITES.push({
             dict: NX_NAV_VOCAB,
             patterns: [[/^(.+) \(([\d,]+)\)$/, nxNavCounted]],
         },
+        {
+            /* 无障碍「跳到主要内容」链接（键盘 Tab 的第一个焦点，平时 opacity-0，聚焦后可见）。
+             * 实机 2026-12 Skyrim SE 浏览页，在新前端页头里：
+             *   <header …><a href="#mainContent" class="… focus:opacity-100 …">Skip to content</a>…
+             * 选择器钉在 header 里的 a[href="#mainContent"] 上（不是全站任意锚点）：
+             * 站点正文、模组描述里恰好写同名文案的链接或文本一个字节都不动。
+             * 两种原文写法都登记：Nexus 用 Skip to content，mod.io 文档站（另一站）用
+             * Skip to main content，这里一并兜住，避免同形漏译。 */
+            pages: 'all',
+            selector: 'header a[href="#mainContent"]',
+            dict: {
+                'Skip to content': '跳到主要内容',
+                'Skip to main content': '跳到主要内容',
+            },
+        },
         /* ---------------- 旧文件页 FILES 分段与动作（v1.0.12） ----------------
          * 实机 DOM（见 docs/evidence/nexus-files-collections-2026-12.md）：
          *   <div class="file-category-header"><h2>Main files</h2></div>
@@ -1259,14 +1274,79 @@ SITES.push({
             },
         },
         {
-            /* 官方合集徽章：<p class="… bg-info-weak …"><svg/><span>Easy install</span></p>。
-             * bg-info-weak 是站点徽章底色（实机唯一出现处），只在合集页生效。 */
+            /* 官方合集徽章。v1.0.13 的规则只有 `p[class*="bg-info-weak"]`、没有 allow：徽章所在的
+             * 合集卡片是 <a class="relative block" href="/games/<game>/collections/<slug>">，
+             * 命中全局 ignore 的 `[href*="/collections/"]` 整族保护，因此徽章文字一直没翻到
+             * （协调者用 bsk 的 `p.bg-info-weak` 与 `a:has(p.bg-info-weak)` 双重确认实机仍是英文）。
+             * 实机 2026-12（原样）：
+             *   <a class="relative block" href="https://www.nexusmods.com/games/skyrimspecialedition/collections/<slug>">
+             *     <p class="… bg-info-weak … text-info-50 … rounded-b-xs"><span class="px-0.5 leading-5">Easy install</span></p>
+             * 选择器与 allow 都只钉在这个徽章 <p> 上：allow 让徽章文字穿过合集链接的 ignore，
+             * 同一张卡片的标题/作者/描述（硬 UGC 与卡片锚点）一个字节都不动。
+             * bg-info-weak + text-info-50 是徽章底色与文字的固定组合，且只在合集页生效。 */
             pages: ['collection'],
-            selector: 'p[class*="bg-info-weak"]',
+            selector: 'p.bg-info-weak.text-info-50',
+            allow: 'p.bg-info-weak.text-info-50',
             dict: {
                 'Easy install': '一键安装',
+                'Top pick': '精选',
+                'Top Pick': '精选',
                 'Highly reliable setup and install.': '安装与配置高度可靠。',
             },
+        },
+        {
+            /* 徽章悬停提示：实机 2026-12（协调者 bsk 真悬停，Skyrim SE 合集页）
+             *   <div id="_r_<…>_">                       ← 随机 id 的 wrapper，不能当锚点
+             *     <div class="z-tooltip" role="tooltip"><span>完整的官方说明句</span></div>
+             * 只在 z-tooltip[role=tooltip] 容器内、按**完整官方句子**命中：站点自己的徽章
+             * 提示是一整句，普通正文/模组描述里恰好出现的半句不会被牵连。
+             * 两条原文都由协调者从运行中只读 React props.children 取回，不是猜测：
+             *   Easy install → Highly reliable setup and install.
+             *   Top pick     → Handpicked by Nexus Mods for quality and reliability. */
+            pages: 'all',
+            selector: 'div.z-tooltip[role="tooltip"]',
+            dict: {
+                'Highly reliable setup and install.': '安装与配置高度可靠。',
+                'Handpicked by Nexus Mods for quality and reliability.': '由 Nexus Mods 精心挑选，品质可靠。',
+            },
+        },
+        {
+            /* 旧版文件页（/<game>/mods/<id>）导航图标的原生 title 属性：
+             *   <a class="headlogo" title="Nexus Mods home">…
+             *   <a class="nav-interact rj-notifications" title="You have unread notifications">…
+             *   <a class="nav-interact rj-messages" title="View forum messages">…
+             * 三个锚点都是站点自己的固定控件；新前端页头是另一套结构（已由全局词库覆盖），
+             * 这里只补旧页缺的三条 title，不放到全局词库以免牵连正文。 */
+            pages: 'all',
+            selector: 'a.headlogo, .nav-interact.rj-notifications, .nav-interact.rj-messages',
+            dict: {
+                'Nexus Mods home': 'Nexus Mods 首页',
+                'You have unread notifications': '你有未读通知',
+                'View forum messages': '查看论坛消息',
+            },
+        },
+        {
+            /* 旧版文件页账户菜单里的通知齿轮（实机原样）：
+             *   <img src="/assets/images/icons/notifications/preferences-cog.svg"
+             *        alt="Notification preferences" title="Notification preferences">
+             * title 在引擎的属性白名单里，按精确图标路径翻；alt 不在白名单（只读屏可见），
+             * 本轮不扩引擎的 alt 通道，见 docs/verification.md 的已知边界。 */
+            pages: 'all',
+            selector: 'img[src*="preferences-cog.svg"]',
+            dict: { 'Notification preferences': '通知偏好设置' },
+        },
+        {
+            /* 页脚官方 Instagram 图标的悬停标题（title 属性）。实机 2026-12 两套页面同形：
+             *   新前端 https://www.nexusmods.com/games/skyrimspecialedition/mods
+             *   旧页   https://www.nexusmods.com/skyrimspecialedition/mods/266
+             *   <footer …><a title="Follow us on Instagram" href="https://www.instagram.com/nexusmodsofficial">…
+             * 锚点是**落点 URL**（新旧页一致、且不随汉化变化），不是 title 文案：title 一旦被翻，
+             * 拿它当选择器会失配。词库只登记精确原文，因此正文/模组描述里恰好写同句的
+             * 链接标题不会被翻（那些也不在 footer 的这条落点上）。X / Discord / Twitch /
+             * YouTube 的同族标题早已在全局词库，这里只补 Instagram 一条。 */
+            pages: 'all',
+            selector: 'footer a[href="https://www.instagram.com/nexusmodsofficial"]',
+            dict: { 'Follow us on Instagram': '关注 Instagram' },
         },
         /* ---------------- Help Center 首页计数与搜索空态（v1.0.13） ----------------
          * 实机结构（2026-12 https://help.nexusmods.com/，Help Scout 模板）：

@@ -1041,6 +1041,87 @@ test('页尾 CTA 判定双态：汉化开启（块内已是中文）与关闭（
     off.window.close();
 });
 
+
+console.log('[jsdom · mod.io 游戏内模组列表 /g/<game>/m]');
+
+/* 实机 2026-12（独立干净 Chromium，https://mod.io/g/snowrunner/m，200）：
+ * 顶栏三项锚点、平台折叠按钮读屏标签、区块标题 h6、原生筛选 select（真实 option value） */
+const MI_INGAME_LIST_HTML = `<!DOCTYPE html><html><body>
+  <header class="tw-flex">
+    <a class="mod-button-transition tw-size-7 tw-group" href="#" title="mobile menu trigger" id="mobile-menu"><svg></svg></a>
+    <a class="mod-button-transition tw-group" href="/g" id="nav-games"><svg></svg>Browse games</a>
+    <a class="mod-button-transition tw-group" href="/library" id="nav-library"><svg></svg>My library</a>
+    <a class="mod-button-transition tw-group" href="/content" id="nav-content"><svg></svg>My content</a>
+    <button class="tw-cursor-default" aria-expanded="false" aria-label="3 more platforms" id="more-platforms">+3</button>
+  </header>
+  <main>
+    <div class="filters">
+      <select id="datelive">
+        <option value="all">All</option><option value="today">Today</option><option value="last_week">Last week</option>
+        <option value="last_month">Last month</option><option value="last_3_months">Last 3 months</option>
+        <option value="last_year">Last year</option>
+      </select>
+      <select id="sort">
+        <option value="downloads_today">Trending</option><option value="date_live">Recently added</option>
+        <option value="date_updated">Last updated</option><option value="downloads_total">Most popular</option>
+        <option value="subscribers_total">Most subscribers</option>
+        <option value="ratings_weighted_aggregate">Highest rated</option>
+        <option value="name">Alphabetical</option>
+      </select>
+    </div>
+    <div class="sections">
+      <a href="/g/snowrunner/m?sort=trending"><h6 class="tw-text-h6 tw-font-bold" id="sec-trending">Trending</h6></a>
+      <a href="/g/snowrunner/m?sort=recent"><h6 class="tw-text-h6 tw-font-bold" id="sec-recent">Recently added</h6></a>
+      <a href="/g/snowrunner/m?sort=top"><h6 class="tw-text-h6 tw-font-bold" id="sec-top">Top rated</h6></a>
+      <a href="/g/snowrunner/m?sort=popular"><h6 class="tw-text-h6 tw-font-bold" id="sec-popular">Most popular</h6></a>
+      <a href="/g/snowrunner/m?sort=updated"><h6 class="tw-text-h6 tw-font-bold" id="sec-updated">Last updated</h6></a>
+    </div>
+    <a href="/g/snowrunner/m/some-mod" id="mod-card"><span id="mod-title">Trending</span></a>
+    <a href="/g/snowrunner/u/someone" id="mod-author">Recently added</a>
+    <p id="plain-top">Top rated</p>
+  </main>
+</body></html>`;
+
+test('游戏内模组列表页：顶栏/读屏标签/区块标题/原生筛选中文化，option value 与 UGC 原样', () => {
+    const dom = boot(MI_INGAME_LIST_HTML, 'https://mod.io/g/snowrunner/m');
+    const d = dom.window.document;
+    const texts = sel => Array.from(d.getElementById(sel).options).map(o => o.textContent.trim());
+    const values = sel => Array.from(d.getElementById(sel).options).map(o => o.value);
+    /* 上线时间：实机取值 All / Today / Last week / Last month / Last 3 months / Last year */
+    assert.deepStrictEqual(texts('datelive'),
+        ['全部', '今天', '最近一周', '最近一月', '最近三个月', '最近一年'], '上线时间枚举未翻译');
+    assert.deepStrictEqual(values('datelive'),
+        ['all', 'today', 'last_week', 'last_month', 'last_3_months', 'last_year'], 'option value 被改写');
+    /* 排序：实机取值 downloads_today / date_live / date_updated / downloads_total /
+     * subscribers_total / ratings_weighted_aggregate / name */
+    assert.deepStrictEqual(texts('sort'),
+        ['热门趋势', '最近添加', '最后更新', '最受欢迎', '订阅最多', '评分最高', '按名称排序'], '排序枚举未翻译');
+    assert.deepStrictEqual(values('sort'),
+        ['downloads_today', 'date_live', 'date_updated', 'downloads_total', 'subscribers_total',
+            'ratings_weighted_aggregate', 'name'], '排序 option value 被改写');
+    /* 顶栏三项 */
+    assert.strictEqual(d.getElementById('nav-games').textContent.trim(), '浏览游戏', 'Browse games 未翻译');
+    assert.strictEqual(d.getElementById('nav-library').textContent.trim(), '我的库', 'My library 未翻译');
+    assert.strictEqual(d.getElementById('nav-content').textContent.trim(), '我的内容', 'My content 未翻译');
+    assert.strictEqual(d.getElementById('nav-games').getAttribute('href'), '/g', '导航 href 被改写');
+    /* 平台折叠按钮：数字保留 */
+    assert.strictEqual(d.getElementById('more-platforms').getAttribute('aria-label'), '还有 3 个平台',
+        '3 more platforms 未翻译或数字丢失');
+    /* 移动菜单 title */
+    assert.strictEqual(d.getElementById('mobile-menu').getAttribute('title'), '打开移动端菜单',
+        'mobile menu trigger 未翻译');
+    assert.strictEqual(d.getElementById('mobile-menu').getAttribute('href'), '#', '移动菜单 href 被改写');
+    /* 区块标题 */
+    for (const [id, want] of [['sec-trending', '热门趋势'], ['sec-recent', '最近添加'], ['sec-top', '评分最高'],
+        ['sec-popular', '最受欢迎'], ['sec-updated', '最后更新']]) {
+        assert.strictEqual(d.getElementById(id).textContent, want, id + ' 未翻译');
+    }
+    /* UGC 与普通正文：模组卡片标题/作者、正文里的同名单词原样 */
+    assert.strictEqual(d.getElementById('mod-title').textContent, 'Trending', '模组卡片标题属 UGC，不得翻译');
+    assert.strictEqual(d.getElementById('mod-author').textContent, 'Recently added', '作者链接属 UGC，不得翻译');
+    assert.strictEqual(d.getElementById('plain-top').textContent, 'Top rated', '正文里的同名单词不得翻译');
+    dom.window.close();
+});
 console.log('\n' + passed + ' passed, ' + failures.length + ' failed');
 if (failures.length) {
     for (const f of failures) console.error('\n--- ' + f.name + '\n' + (f.error && f.error.stack || f.error));

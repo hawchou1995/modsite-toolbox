@@ -40,6 +40,12 @@
  *   · 手选分区（含手选回第一档——站点会把 section 参数删掉）在该社区之后的返回/切页里保留，
  *     不再被改写成 All；清除手选（选 All，或在筛选区交互后 URL 既无 section 也无分类）恢复默认 All。
  *   · 记忆按社区 slug 存，跨社区不串；不按 pathname 永久钉死，所以回到裸 URL 不会只剩站方默认。
+ *
+ * 依赖列表（/c/<社区>/p/<作者>/<包>/dependants/）：站点同样默认第一档（排除 AI），?section=all 也是
+ * HTTP 200 且 SSR 两组控件都选中 All。这一页 head 的 canonical 是所属包详情（parent），因此：
+ *   · 目标路径只额外放行 …/dependants/（parent 正则得出，别的子路由一律不算）；
+ *   · canonical 判定额外接受「同包 parent」，跨包/跨社区仍判 stale（旧树）；
+ *   · 手选记忆按 `dependants:<parent>` 单独记账，不与社区页、其它包互串。
  * ========================================================================== */
 
 const SECTION_KEY = 'section';
@@ -114,11 +120,19 @@ const SectionGuard = {
 
 /* ---------------------------------------------------------------- URL 判定 */
 
-/** 只有社区首页 /c/<社区>/ 与作者列表 /c/<社区>/p/<作者>/ 是目标列表 */
+/** 依赖列表 /c/<社区>/p/<作者>/<包>/dependants/：返回所属包详情 parent 路径，否则 ''。
+ *  站点 head 的 canonical 指向 parent，所以只额外放行这一个路由。 */
+function sectionDependantsParent(pathname) {
+    const m = /^(\/c\/[^/]+\/p\/[^/]+\/[^/]+)\/dependants\/?$/.exec(typeof pathname === 'string' ? pathname : '');
+    return m ? m[1] : '';
+}
+
+/** 只有社区首页 /c/<社区>/、作者列表 /c/<社区>/p/<作者>/ 与依赖列表 …/dependants/ 是目标列表 */
 function sectionTargetPath(pathname) {
     const p = typeof pathname === 'string' ? pathname : '';
     if (/^\/c\/[^/]+\/?$/.test(p)) return p;
     if (/^\/c\/[^/]+\/p\/[^/]+\/?$/.test(p)) return p;
+    if (sectionDependantsParent(p)) return p;   // 仅 dependants：默认分区与社区页同为第一档，?section=all 也是 200
     return '';
 }
 
@@ -126,6 +140,14 @@ function sectionTargetPath(pathname) {
 function sectionCommunityKey(path) {
     const m = /^\/c\/([^/]+)/.exec(typeof path === 'string' ? path : '');
     return m ? m[1] : '';
+}
+
+/** 手选记忆的键：普通列表按社区 slug；dependants 页按所属包详情单独记账，
+ *  既不串社区页，也不串别的包。 */
+function sectionManualKey(path) {
+    const parent = sectionDependantsParent(path);
+    if (parent) return 'dependants:' + parent;
+    return sectionCommunityKey(path);
 }
 
 /**
@@ -267,6 +289,15 @@ function sectionCanonicalPath() {
 function sectionSamePath(a, b) {
     const norm = (p) => String(p || '').replace(/\/+$/, '');
     return norm(a) === norm(b);
+}
+
+/** canonical 是否属于当前文档：同路径，或 dependants 页的所属包详情（parent）。
+ *  跨包、跨社区仍不匹配 → 调用方判 stale（旧树）。没有 canonical 时由其余判定兜底。 */
+function sectionCanonicalMatches(canonical, path) {
+    if (!canonical) return true;
+    if (sectionSamePath(canonical, path)) return true;
+    const parent = sectionDependantsParent(path);
+    return !!parent && sectionSamePath(canonical, parent);
 }
 
 /** 列表外壳（计数/结果容器）是否已经解析出来：用于「本页没有分区」的早判 */
@@ -432,7 +463,7 @@ function sectionAttempt() {
     const search = sectionLiveSearch();
     if (search === null) { sectionStop(); sectionGuardRelease('unload'); return sectionStatus('unsupported', 'document 已卸载', ''); }
 
-    const key = sectionCommunityKey(path);
+    const key = sectionManualKey(path);
     const parsed = sectionParseSearch(search);
     const identity = sectionIdentity(path);
 
@@ -483,9 +514,10 @@ function sectionAttempt() {
     if (!document.body) return sectionStatus('waiting', 'document.body 未就绪', path);
 
     /* 旧 DOM 竞态守卫，必须在任何「选中值」判定之前：
-     * head 的 canonical 指向别的路由 = 当前 DOM 还是上一次路由的树。 */
+     * head 的 canonical 指向别的路由 = 当前 DOM 还是上一次路由的树。
+     * dependants 页的 canonical 是所属包详情（parent），两种都算「本文档」；跨包/跨社区仍判 stale。 */
     const canonical = sectionCanonicalPath();
-    if (canonical && !sectionSamePath(canonical, path)) {
+    if (!sectionCanonicalMatches(canonical, path)) {
         sectionSchedule();
         return sectionStatus('stale', 'DOM 仍属于上一个路由（canonical 不匹配），等待新树', path);
     }
@@ -656,7 +688,8 @@ function sectionWatchInteractions() {
     if (sectionWatchInteractions.done) return;
     sectionWatchInteractions.done = true;
 
-    const keyNow = () => sectionCommunityKey(sectionLivePath() || '');
+    /* 键与判定同口径：dependants 页按所属包详情单独记账，其它页仍是社区 slug */
+    const keyNow = () => sectionManualKey(sectionLivePath() || '');
 
     const onPick = (ev) => {
         try {
