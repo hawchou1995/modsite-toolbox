@@ -172,6 +172,15 @@ const MODIO_HOME_CTA_SELECTOR = 'div.mod-homepage-width.tw-text-center';
  * 汉化开启后（cleanupBoot 先跑，翻译后观察器还会重判）CTA 文字可能已经是中文，
  * 只认英文会让「关闭再打开」时判定失败。 */
 const MODIO_HOME_CTA_LABELS = ['chat to our team', '联系我们团队'];
+/* demo 问句同样按中英双态比对。v1.0.13 起这句进了 mod.io 首页词库（翻成
+ * 「想进一步了解我们能为你的游戏做些什么，或者看看演示吗？」），汉化开启后块内文本已是中文，
+ * 只认英文会让「关闭净化再打开」时判定失败。中文串必须与 src/locals/modio.js 里
+ * 'Want to know more about what we can do for your game or a demo?' 的译法逐字一致
+ * （test/modio.test.mjs 的「页尾 CTA 判定双态」用例锁死这一点：汉化开/关两种状态都必须命中）。 */
+const MODIO_HOME_CTA_QUESTIONS = [
+    'Want to know more about what we can do for your game or a demo?',
+    '想进一步了解我们能为你的游戏做些什么，或者看看演示吗？',
+];
 
 function modioDirectChild(el, tag, cls) {
     if (!el || !el.children) return false;
@@ -192,9 +201,13 @@ function modioHomeCtaBlock(el) {
     let hasButton = false;
     try { hasButton = !!el.querySelector('button'); } catch (e) { hasButton = false; }
     if (!hasButton) return false;
-    /* ② 文案：整块文本里必须有实测的 demo 问句 */
+    /* ② 文案：整块文本里必须有实测的 demo 问句（英文原文或本站词的固定译文） */
     const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
-    if (!/Want to know more about what we can do for your game or a demo\?/.test(text)) return false;
+    let questionHit = false;
+    for (const q of MODIO_HOME_CTA_QUESTIONS) {
+        if (text.indexOf(q.replace(/\s+/g, ' ').trim()) !== -1) { questionHit = true; break; }
+    }
+    if (!questionHit) return false;
     /* ③ 落点：块内的 CTA 必须指向 mod.io 站内 /contact，文案与实测一致 */
     let links = [];
     try { links = el.querySelectorAll('a[href]'); } catch (e) { return false; }

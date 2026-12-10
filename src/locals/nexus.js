@@ -736,6 +736,17 @@ SITES.push({
             'AUTHORIZATIONS:': '授权：',
             'I want to': '我想要',
             'upload a mod': '上传模组',
+            /* ---------------- Help Center 首页栏目说明（v1.0.13） ----------------
+             * 实机 DOM（2026-12 无登录抓取 https://help.nexusmods.com/，Help Scout 模板）：
+             *   <a class="category" id="category-10" href="/category/10-policies-and-guidelines">
+             *     <h3>Policies and Guidelines</h3>
+             *     <p>Important documents regarding the use of Nexus Mods services.</p>
+             *     <p class="article-count"><span class="notranslate">16</span> articles</p>
+             *   </a>
+             * 四张卡片里只有前两张带说明段（后两张 H3 之后直接是计数）。这两句是**栏目卡片专属**的
+             * 固定文案，不放进页面级 support 词库：帮助文章正文里恰好写同样的句子时必须保持原文，
+             * 因此改写为 `a.category p` 的 scoped 规则（见文件末尾，与 .article-count / #noResults 相邻）。
+             * 栏目标题（Policies and Guidelines 等）仍在本词库里。 */
         },
 
         /* ---------------- Nexus Mods Forums ---------------- */
@@ -1098,6 +1109,23 @@ SITES.push({
             ],
         },
         {
+            /* 桌面版营销块：同一个页大小面板里的 `md:block` 分支（窄屏看到的是上面的 md:hidden 块，
+             * ≥md 看到的是这块）。实机 DOM（2026-12，独立 Chromium + 旧 dist 对照）：
+             *   <div class="mt-1.5 hidden … md:block">
+             *     <p class="text-heading-xs"><span>Learn more</span><span class="block text-premium-strong">with premium</span></p>
+             *     <p class="text-body-sm …">Browse more results for mods, collections and media everywhere.</p>
+             *   </div>
+             * 旧版本只钉了 md:hidden 块，桌面实测这两行仍是英文，故按同一面板的 md:block 子树补一条；
+             * 选择器钉在营销块本身，mod 摘要/描述里的同串（含整句）不受影响。 */
+            pages: ['browse'],
+            selector: '[id^="headlessui-listbox-options"] div[class~="md:block"]',
+            dict: {
+                'Learn more': '了解更多',
+                'with premium': '高级会员权益',
+                'Browse more results for mods, collections and media everywhere.': '随处浏览更多模组、合集与媒体结果。',
+            },
+        },
+        {
             /* 页大小控件（实机 browse 页 `[data-e2eid="select-mods-per-page"]` + 它的
              * `[id^="headlessui-listbox-options"]` 面板）。本轮新增的大小写/单数扩展只在这里生效；
              * 全局仍保留 HEAD 的小写 `20 items` 词条行为（collections / media / news 旧前端走那条）。 */
@@ -1239,6 +1267,37 @@ SITES.push({
                 'Easy install': '一键安装',
                 'Highly reliable setup and install.': '安装与配置高度可靠。',
             },
+        },
+        /* ---------------- Help Center 首页计数与搜索空态（v1.0.13） ----------------
+         * 实机结构（2026-12 https://help.nexusmods.com/，Help Scout 模板）：
+         *   <p class="article-count"><span class="notranslate">16</span> articles</p>
+         *   <div id="noResults" style="display:none;">No results found</div>
+         * 计数标签与数字是两个节点（数字在 span.notranslate 里，原样保留），只在 .article-count
+         * 容器内翻标签；空态是搜索无结果时由站点自己显示的一行提示，只在 #noResults 里翻。
+         * 两者都限定 support 页型，别的页型与别的容器不受影响。 */
+        {
+            pages: ['support'],
+            selector: '.article-count',
+            dict: { 'articles': '篇文章' },
+        },
+        {
+            /* 栏目卡片的说明段（与上面 .article-count 同一张 `a.category` 卡片）：
+             *   <a class="category" href="/category/10-policies-and-guidelines">
+             *     <h3>Policies and Guidelines</h3>
+             *     <p>Important documents regarding the use of Nexus Mods services.</p>
+             * 只钉在卡片里的 <p> 上：帮助文章正文（article / .prose 里的同形整句）一个字节都不动，
+             * 见 test/browser.test.mjs 的「正文同句不变」用例。 */
+            pages: ['support'],
+            selector: 'a.category p',
+            dict: {
+                'Important documents regarding the use of Nexus Mods services.': '使用 Nexus Mods 服务的重要文档。',
+                'Answers to many questions regarding Nexus Mods websites and services.': '关于 Nexus Mods 网站与服务各类问题的解答。',
+            },
+        },
+        {
+            pages: ['support'],
+            selector: '#noResults',
+            dict: { 'No results found': '未找到结果' },
         },
     ],
 });

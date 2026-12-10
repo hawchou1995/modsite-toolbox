@@ -564,3 +564,75 @@ SPA 动态插入推广条补标、关闭后标记与样式一起撤除；Nexus �
 局限：页尾 CTA 的文案判定仍依赖英文 demo 问句（该句未进词库，若进词库需同步中文形态，
 「关闭再打开」用例会先失败）；卡片统计若被站点拆成独立节点需重新取证。
 本轮不提交、不推送、不改远端、不发布 Greasyfork，也不安装/替换本机脚本管理器实例。
+
+## v1.0.13 · Nexus / mod.io 深度汉化（2026-12）
+
+上一轮审计确认的深度缺口，本轮按保存的页面 DOM 与实机取样补齐（不复述例子，逐条对真实节点登记）。
+本轮不提交、不推送、不改远端、不发布 Greasyfork，也不安装/替换本机脚本管理器实例。
+
+### 1. 取证（本轮新取的实机样本）
+
+| 页面 | 方式 | 结论落在 |
+| --- | --- | --- |
+| `https://mod.io/` | 无登录独立 Chromium（`bsk` 自有 scope），`get-html` 后按文本节点整理 | `modio-2026-12.md` §8.1 |
+| `https://mod.io/g` | 同上（含三组原生 `<select>`） | `modio-2026-12.md` §8.2 |
+| `https://mod.io/g/snowrunner` | 同上（卡片标签 `<button><p>`、窄屏标签按钮） | `modio-2026-12.md` §8.3 |
+| `https://docs.mod.io/` | HTTP 200 SSR（curl），侧栏 `nav.menu` | `modio-2026-12.md` §8.4 |
+| `https://help.nexusmods.com/` | 无登录 Chromium（Help Scout 模板） | `modio-2026-12.md` §8.5、`nexus-files-collections-2026-12.md` §7 |
+| `https://www.nexusmods.com/games/skyrimspecialedition/mods` | **匿名 403**；页大小面板（窄屏 `md:hidden` / 桌面 `md:block`）结构取自本机保存的页面 DOM 回放 | 不作 live 结论（见 §4） |
+
+### 2. 本轮改动
+
+- `src/locals/modio.js`：`global` 只新增真实控件（`Integrate a game`、`About and support`、`Search games (Ctrl+K)` /
+  `Search (Ctrl+K)`、`You have unread notifications`、`Resources` / `Case studies` / `Legal`、页脚整条 `ISO 27001 certified`）；
+  门户与游戏页的**筛选枚举不进 `global`**，改为 `pages:['games','game','collection']` + `selector:'select option'` 的
+  唯一一条 scoped 规则（`All` / `Last day` / `Last week` / `Last month` / `Last 3 months` / `Last year` / `Trending` /
+  `Recently added` / `Last updated` / `Most popular` / `Total mods` / `Alphabetical`），`option.value` 一个字节不动；
+  社区自由标签（`Truck` / `Car` / `4x4` / `Vehicle Tweak` / `Vehicle New`）、文档/法律正文与普通用户内容里的
+  `All` / `Trending` / `Last week` 因此保持原文（`test/modio.test.mjs` 有普通节点反例）；
+  `home` 新增首页**站方固定说明**整段（首屏说明、四条特性、四步分节标签与步骤说明、工具包/引擎/白标/
+  游戏内界面/定向发布/变现段、统计条四个标签、CREATE 与 PLAY 各五张卡的标题与说明、案例说明句、页尾 CTA 两句）；
+  `docs` 侧栏新增 `Console → 主机`、`Mobile → 移动端`；留存统计句 `within 50% of their peak` 的译文改为
+  「日均同时在线人数与峰值的**差距**平均不超过 50%」（旧稿「维持在峰值的 50% 以内」等于只剩一半，语义相反）。
+- `src/cleanup.js`：`modioHomeCtaBlock()` 的 demo 问句判定改为中英双态（`MODIO_HOME_CTA_QUESTIONS`），
+  修掉「汉化开启后 CTA 判定失效」的隐患（v1.0.12 遗留局限）。
+- `src/locals/nexus.js`：Help Center 两条栏目说明**不进页面级 `support` 词库**，改为
+  `pages:['support']` + `selector:'a.category p'` 的 scoped 规则（帮助文章正文里同句保持英文）；新增两条
+  `pages:['support']` 的 scoped 规则：`.article-count`（`articles → 篇文章`，数字节点原样）与
+  `#noResults`（`No results found → 未找到结果`）；浏览页页大小面板的另一半 `md:block` 营销块按保存的页面 DOM
+  补一条 scoped 规则（`selector:'[id^="headlessui-listbox-options"] div[class~="md:block"]'`，
+  `Learn more` / `with premium` / `Browse more results for mods, collections and media everywhere.`）。
+
+### 3. 校验
+
+| 校验 | 结果 |
+| --- | --- |
+| `npm run verify`（主管串行运行） | rc=0，**204 项**（最小 DOM 24 / jsdom 78 / mod.io 20 / 固定枚举 10 / 多游戏 8 / 默认分区 All 29 / 手选偏好 15 / 广告净化与检测兼容 20）；8 份取证快照覆盖率 100%（未命中 0） |
+| `node --check dist/mods-zh.user.js` | rc=0 |
+| `git diff --check` | rc=0 |
+| 产物 | `dist/mods-zh.user.js`，版本 `1.0.13`（字节数与 SHA256 见交付回执） |
+| 重建 | `node build.mjs` 输出与冻结产物逐字节一致（SHA256 `3754188CBA7126005A2F751C351504E7A5A56CE56E0D3130821E3CD7026AC231`） |
+
+新增/重写用例（夹具取自保存的页面 DOM 片段，逐条断言「英文原文消失 + 译文出现」，可捕捉「词条存在但运行期不可达」）：
+
+| 用例 | 覆盖点 |
+| --- | --- |
+| `modio.test.mjs` 官网首页深度汉化 | 70+ 条 `[英文, 中文]` 逐条断言；`<br>` 拆分标题、`<i>all</i>` / `<b>your</b>` 片段拼接；统计数字与百分比原样；品牌与代号保留 |
+| `modio.test.mjs` 首页 UGC/法律负例 | 三个案例卡游戏名、页脚案例链接、`© 2026 mod.io Pty Ltd`、商标免责三句、内联 `contact us` 的 `href` 与句末节点 |
+| `modio.test.mjs` 关闭汉化逐字还原 | 拆分标题、内联链接、特性列表逐字回英文，再开复原 |
+| `modio.test.mjs` 筛选条枚举 | 三组 `<select>` 的 `option` 文本逐项比对（含两组 `All`），平台项原样，`value` 一个字节不动 |
+| `modio.test.mjs` 游戏页自由标签 | `Truck` / `Car` / `4x4` / `Vehicle Tweak` 保持原文，同卡片真实按钮仍翻，`About and support` 照翻 |
+| `modio.test.mjs` docs 侧栏平台项 | `Console`/`Mobile` 翻译，`PC`/`VR`/`REST API`/`C++ SDK`/`Unreal`/`Unity`/`Discord` 原样 |
+| `modio.test.mjs` CTA 双态 | 汉化开（块内中文）与关（英文原文）两种状态都必须被广告净化标记 |
+| `browser.test.mjs` Help Center 卡片 | 两条栏目说明、四张卡片的 `N 篇文章`（数字节点原样）、搜索按钮 `aria-label`、`#noResults` 空态、正文同形句不动；正文容器特意用**没有 `.prose` 的裸 `article`**，所以真的在检验 `a.category p` 定域 |
+
+### 4. 未验证（如实记录）
+
+- **Nexus 主站匿名 403**：`www.nexusmods.com` 的浏览页、合集媒体页、新旧文件页线上抓不到 DOM，本轮
+  **不做 live 全覆盖结论**。浏览页页大小面板的**窄屏 `md:hidden` 与桌面 `md:block` 两块**，结构取自本机
+  保存的页面 DOM 并在本地回放确认；`[data-e2eid="select-mods-per-page"]` 与 `N items` 模板沿用 v1.0.12，
+  **没有据猜测新增任何选择器**；合集媒体页选项/chips、文件页分组动作本轮未重新取证。
+- mod.io 游戏页的筛选面板（tags 折叠区）在本轮取样时未展开，因此只按 `Truck` / `Car` 这类**自由标签**
+  处理（不翻）；若站点把某个标签升级为站方枚举，需要重新取证再补。
+- 页尾 CTA 的最终可见性依赖广告净化开关；汉化开关与广告净化开关是两个独立开关，
+  两者任意组合下 CTA 都不应误伤首屏 hero（已有近邻反例用例）。

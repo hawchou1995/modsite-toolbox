@@ -28,3 +28,30 @@
 
 **共享枚举表（shared table）** —— Thunderstore 的四条 `scoped` 规则都写 `dict: TS_ENUM_ZH`，指向同一个
 `Object.freeze` 对象（398 条）；测试断言 `r.dict === rules[0].dict`，防止哪一天有人又复制一份。
+
+**站方固定说明（site copy）** —— 站点自己写的、与某个模组/作者/用户无关的说明性文案：
+首页营销段落与特性列表、步骤说明、空态提示、Help Center 栏目说明、页脚栏目名。
+判据是「换任何一个模组、任何一次访问，这段文字都一字不变」，与 UGC 的界线由 DOM 真实结构兜底
+（`a[href*="/m/"]`、`[class*="mod-content"]`、`a[href*="/u/"]` 等忽略区）。
+它和**界面元素**的区别只是长度：长的说明句同样进词条，但必须是**整节点**原文
+（站点用 `<br>` / `<i>` / `<b>` 拆开的，按实机片段分别登记，拼起来才是完整句子）。
+
+**受控筛选值（controlled filter value）** —— 站方维护、跨社区一致的筛选枚举：
+mod.io 门户与游戏页三组原生 `<select>` 里的上线时间（`Last week` / `Last month` /
+`Last 3 months` / `Last year`）与排序（`Trending` / `Recently added` / `Last updated` /
+`Most popular` / `Total mods` / `Alphabetical`），Nexus 分类与语言枚举同理。
+它们是界面词，可以翻；但**同一条控件里的平台项**（Windows / PlayStation 5 / Nintendo Switch /
+Oculus）是品牌或系统名，按品牌保留原文。`option` 的 `value` 属性属于站点逻辑，一个字节都不动。
+
+**自由标签（free tag）** —— 由某个社区/作者自己维护、跨社区不成立的标签值：
+SnowRunner 卡片上的 `Truck` / `Car` / `4x4` / `Vehicle Tweak` / `Vehicle New`。
+它们与**受控筛选值**在 DOM 上可能长得一模一样（同样在 `<button><p>` 里、同样带筛选语义），
+区别只在来源：站点没有把它们写进任何 i18n 词表、换一个游戏就不存在。因此自由标签一律不翻，
+而且卡片整棵锚点默认忽略 —— 标题、标签、作者三类用户文本共用同一层保护。
+
+**样本覆盖率（sample coverage）** —— 两种口径，不要混用：
+① `npm run coverage` 的静态口径：`docs/evidence/*.txt` 快照里的行被词条/正则命中的比例（现为 8 份全 100%）；
+② 运行期口径：在实机 DOM 上按「英文原文不再出现 + 期望译文出现」逐条断言的条目数
+（`test/modio.test.mjs` 的首页深度用例一次覆盖 70+ 条）。
+静态口径证明「词条存在」，运行期口径证明「词条可达」——词条存在但运行期不可达（比如容器被忽略、
+文本被 `<br>` 拆成两个节点）属于缺陷，只有第二种口径能抓到。

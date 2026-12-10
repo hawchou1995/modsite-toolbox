@@ -98,3 +98,38 @@
 `Preview file contents` 之外，本轮在旧文件页与合集页都没有命中 `Display changelog`、
 `Utilities for Modders` 字样（页面 HTML 与站点 i18n 目录 grep 均为 0），因此没有写词条；
 `Easy install` 的 tooltip 描述句只出现在接口数据里，按同一作用域预置。
+
+## 7. Help Center 首页卡片（v1.0.13 补测）
+
+`https://help.nexusmods.com/` 是 Help Scout 模板，未登录 Chromium 渲染后的真实结构：
+
+    <a class="category" id="category-10" href="/category/10-policies-and-guidelines">
+      <h3>Policies and Guidelines</h3>
+      <p>Important documents regarding the use of Nexus Mods services.</p>
+      <p class="article-count"><span class="notranslate">16</span> articles </p>
+    </a>
+    <a class="category" id="category-26" href="/category/26-frequently-asked-questions">
+      <h3>Frequently Asked Questions</h3>
+      <p>Answers to many questions regarding Nexus Mods websites and services.</p>
+      <p class="article-count"><span class="notranslate">32</span> articles </p>
+    </a>
+    <!-- category-6（Account Settings，10 篇）与 category-11（Website Features，7 篇）没有说明段 -->
+    <div id="noResults" style="display:none;">No results found</div>
+    <input class="search-query" placeholder="Search the knowledge base" aria-label="Search the knowledge base">
+    <button type="submit" aria-label="Search"><i class="icon-search"></i><span>Search</span></button>
+
+判定：
+
+- 两条**栏目说明**与栏目标题一起翻；说明句**不进页面级 `support` 词库**，只登记在 `pages:['support']` + `selector:'a.category p'` 的 scoped 规则里（栏目卡自己的 `<p>`）；后两张卡没有 `<p>` 说明段，因此不需要词条。
+- **文章数**是「数字节点 + 标签节点」：数字在 `span.notranslate` 里（原样），标签在 `p.article-count` 的
+  文本节点里 → `pages:['support']` + `selector: '.article-count'` 的 scoped 规则把 `articles` 换成「篇文章」，
+  结果「16 篇文章」/「32 篇文章」/「10 篇文章」/「7 篇文章」。数字与 `notranslate` 属性都不动。
+- 搜索按钮 `aria-label="Search"` 走 `support` 词库的 `Search → 搜索`；输入框占位符走既有
+  `Search the knowledge base → 搜索知识库`。
+- **搜索空态**（站点自己的固定文案）`#noResults` 单独一条 scoped 规则（`No results found → 未找到结果`），
+  不放进全局词库 —— 别处的同形句子（文章正文）不受影响。
+- 文章正文：`.prose` / `[class*="markdown"]` 在 ignore 列表里整棵跳过；裸 `article` 不在 ignore 里，但说明句只
+  登记在 `a.category p` 作用域，正文里的同形整句同样不翻（查表是**整节点**匹配；正文容器用的是没有 `.prose`
+  的 `article`，专门检验这一定域）。
+
+用例：`test/browser.test.mjs`「Help Center 首页卡片：两条栏目说明与动态文章数翻译，正文与计数数字原样」。

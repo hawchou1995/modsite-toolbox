@@ -104,8 +104,34 @@ SITES.push({
             'Allow All': '全部允许',
             'Previous': '上一页',
             'Next': '下一页',
-        },
 
+            /* ---------------- 门户与站点的真实控件（v1.0.13 实机复验） ----------------
+             * 实机取样（2026-12，未登录 Chromium）：
+             *   · 官网顶栏「Studios」列下是 <button>Integrate a game</button>（落地页入口）
+             *   · 门户 /g 的搜索框是 <input class="… mod-placeholder-input" placeholder="Search games (Ctrl+K)">
+             *     游戏页同一个控件是 placeholder="Search  (Ctrl+K)"（站点原文两个空格，归一化后同键）
+             *   · 顶栏通知按钮的文字是 You have unread notifications（未读时有角标，读屏文本不变）
+             *   · 页脚栏目：Resources / Case studies / Legal（Case studies 下列的是游戏名，UGC 不动）
+             *   · 门户与游戏页的筛选条是三组原生 <select>（见下面的取值），站方维护的固定枚举
+             *   · 游戏页标签页在窄屏下渲染成 <button><span class="sr-only">About and support</span></button>
+             * 以上都是站方固定文案，与模组名/作者/描述/标签无关。 */
+            'Integrate a game': '接入游戏',
+            'About and support': '关于与支持',
+            'Search games (Ctrl+K)': '搜索游戏（Ctrl+K）',
+            'Search (Ctrl+K)': '搜索（Ctrl+K）',
+            'You have unread notifications': '你有未读通知',
+            'Resources': '资源',
+            'Case studies': '案例研究',
+            'Legal': '法律',
+            'ISO 27001 certified': 'ISO 27001 认证',
+
+            /* ---------------- 门户筛选枚举（v1.0.13） ----------------
+             * 上线时间 / 排序 / 两组 All 的取值是站方受控枚举，但**只属于筛选控件**：它们现在挂在
+             * `select option` 的 scoped 规则里（见文件末尾「门户 / 游戏页 / 合集页的筛选枚举」），
+             * 不再进 global。否则社区自由标签、文档与法律正文、普通用户内容里恰好写成
+             * Last week / Trending / All 的短词会被连带翻译。 */
+
+        },
         /* ---------------- 官网首页 https://mod.io/ ---------------- */
         /* 实测 main 文本：Product / Studios / Company / "Enable, Create, Play." / Get started /
          * Chat to our team / The trusted platform for top publishers and studios /
@@ -123,12 +149,138 @@ SITES.push({
             'Enable': '接入',
             'Create': '创作',
             'Play': '畅玩',
+
+            /* ---------------- 首页固定段落 / 特性列表 / 分步文案（v1.0.13 实机复验） ----------------
+             * 全部取自 2026-12 未登录 Chromium 的 mod.io 首页 DOM（`bsk get-html` 后的真实节点），
+             * 只收站方自己写的营销文案；游戏名（Baldur's Gate 3 / SnowRunner / Crypt of the NecroDancer）、
+             * 品牌（mod.io / Unreal / Unity / SDK / SSO / UGC / PC / VR / ISO 27001）、数字与百分比
+             * （3.5B+ / 90%↑ / 1500% / 2%）一个字节都不动。
+             * 站点把部分大标题按 <br> 拆成两个文本节点（`Cross-platform UGC on` + <br> +
+             * ` all systems & stores`），因此个别标题按**片段**登记，拼起来才是完整中文句子；
+             * 拆法与实机 DOM 一致，见 test/modio.test.mjs 的首页夹具。 */
+            'mod.io provides a trusted solution for the delivery of user generated content & mods in-game on PC, Console, Mobile & VR':
+                'mod.io 为 PC、主机、移动端与 VR 平台上的用户生成内容与游戏内模组提供可靠的分发方案',
+            'White label integration in-game & out': '游戏内外白标集成',
+            'End-to-end content management': '端到端内容管理',
+            'Live metrics & insights dashboards': '实时指标与洞察仪表盘',
+            'Premium UGC Monetization solutions': '高级 UGC 变现方案',
+            'Share your UGC goals with us. Plan UGC into your roadmap. Forecast UGC impact on revenue':
+                '与我们分享你的 UGC 目标，把 UGC 写进路线图，并预测 UGC 对收入的影响',
+            'Address UGC loading in engine. Integrate mod.io SDK & plugins. Confirm mod.io service tier':
+                '在引擎内接入 UGC 加载，集成 mod.io SDK 与插件，确认 mod.io 服务档位',
+            'Confirm & endorse creation tools. Onboard & activate creators. Launch your custom UGC portal':
+                '确认并认可创作工具，引入并激活创作者，上线你的定制 UGC 门户',
+            'Release UGC on all systems. Monitor engagement & activity. Retain (90%↑) & sell more (23%↑)':
+                '在所有平台发布 UGC，监测互动与活跃度，留住玩家（90%↑）并提升销量（23%↑）',
+            /* 分节标签在实机里是独立的大写节点（<p class="tw-w-fit tw-text-md">ENABLE</p>） */
+            'ENABLE': '接入',
+            'CREATE': '创作',
+            'PLAY': '畅玩',
+            /* <br> 拆分的三段标题：Cross-platform UGC on ⏎ all systems & stores */
+            'Cross-platform UGC on': '跨平台 UGC',
+            'all systems & stores': '覆盖所有平台与商店',
+            "The revolution isn't coming, it's already here. Be a UGC pioneer with mod.io.":
+                '变革已经到来，不必再等。与 mod.io 一起做 UGC 的先行者。',
+            'No matter the size of studio or publisher, we offer the best-in-class solution for implementing UGC & mods. From a no-lift web solution to a bespoke white-label experience, we have all angles covered.':
+                '无论工作室或发行商规模大小，我们都提供一流的 UGC 与模组落地方案。从无需改造的网页方案到量身定制的白标体验，各种场景都已覆盖。',
+            /* 工具包标题是 <p>The total UGC & mod toolkit for <i>all</i> games</p>：三段分别登记 */
+            'The total UGC & mod toolkit for': 'UGC 与模组工具包，覆盖',
+            'all': '所有',
+            'games': '游戏',
+            'End to end content management, integrated in-game and out, powered by easy to use dashboards, SDKs, and plugins. Backed by bleeding edge features and moderation tools.':
+                '游戏内外一体化的端到端内容管理，由易用的仪表盘、SDK 与插件驱动，背后是前沿功能与审核工具。',
+            'The solution for all engines': '适用于所有引擎的方案',
+            "Whether you're using Unreal, Unity, or a custom engine, our plugins and SDKs have you covered. We make integration quick and easy.":
+                '无论你使用 Unreal、Unity 还是自研引擎，我们的插件与 SDK 都能覆盖，让集成又快又简单。',
+            'White Label': '白标',
+            'Features including custom SSO and an Embedded UGC Hub on your site give you control over all touch points and branding.':
+                '自定义 SSO 与嵌入你站点的 UGC 中心等功能，让你掌控所有触点与品牌呈现。',
+            'Modular In-Game UI': '模块化游戏内界面',
+            "Use our pre-built customizable modular in-game UIs for Unity and Unreal to easily showcase your community's creativity.":
+                '使用我们为 Unity 与 Unreal 预置的可定制模块化游戏内界面，轻松展示社区的创造力。',
+            'Targeted releases & moderation': '定向发布与审核',
+            'Per-platform Moderation allows for easy version control and targeted releases across PC, console, and mobile.':
+                '按平台分别审核，便于版本控制，并可在 PC、主机与移动端定向发布。',
+            'UGC Monetization Solutions': 'UGC 变现方案',
+            'A turnkey UGC monetization functionality': '开箱即用的 UGC 变现能力',
+            /* 变现段里有内联链接（contact us）：文本节点在链接前断开，按前缀整节点登记，
+             * 链接文字单独一条（同一段里的固定 UI），句末标点由站点自己的节点保留。 */
+            'Cross-platform & secured premium UGC Marketplace, adaptable for any game; with a partner program, creator self onboard, customizable revenue share, and creator payouts. For more information,':
+                '跨平台、安全的高级 UGC 市场，适配任何游戏；含合作伙伴计划、创作者自助入驻、可定制分成与创作者结算。如需了解更多，',
+            'contact us': '联系我们',
+            /* <br> 拆分的信任段：The trusted platform for ⏎ top publishers and studios */
+            'The trusted platform for': '顶级发行商与',
+            'top publishers and studios': '工作室共同信赖的平台',
+            /* 统计条：数字在 <p class="tw-font-bold tw-text-5xl">，标签是 tw-uppercase 的大写文本 */
+            'Downloads': '下载量',
+            'Monthly active users': '月活跃用户',
+            'UGC creators': 'UGC 创作者',
+            'Live games': '在线游戏',
+            /* <br> 拆分的 CREATE 段标题：Build and engage with your ⏎ community in a safe space */
+            'Build and engage with your': '与你的社区在安全空间中',
+            'community in a safe space': '共同构建与互动',
+            /* 该段说明里有粗体 your 与后续节点：三段分别登记，数字与标点保持原样 */
+            'Drive sales and push retention with a content pipeline that never runs dry; focused on quality, safety, and':
+                '以永不枯竭的内容管线拉动销量与留存；聚焦质量、安全与',
+            'your': '你的',
+            'brand.': '品牌。',
+            'Powerful Moderation Tools': '强大的审核工具',
+            'All content passes through four levels of checks, giving you peace-of-mind that your community and brand are in safe hands.':
+                '所有内容都要经过四层检查，让你的社区与品牌安全无忧。',
+            'Accessible Dashboards': '易用的仪表盘',
+            'From community managers to devs and data analysts, our powerful and intuitive dashboards allow your team to easily get what they need. Safely share access using multiple permission tiers.':
+                '从社区经理到开发与数据分析人员，强大而直观的仪表盘让团队随手拿到所需数据，还可通过多级权限安全地共享访问。',
+            'In-game discovery': '游戏内内容发现',
+            'Make UGC available in-game, out of the box. Fully branded menus, console compliant, and memory efficient.':
+                '开箱即可在游戏内提供 UGC：品牌化菜单、符合主机规范，且内存占用低。',
+            'Community Engagement': '社区运营',
+            'Run themed events and contests to engage top creators, providing a steady flow of content post-launch. Spotlight events and content to guide lulls in your marketing calendar.':
+                '举办主题活动与赛事来激活头部创作者，让上线后的内容稳定产出；用专题活动与内容填补营销节奏的空档。',
+            'Rules Engine Moderation': '规则引擎审核',
+            'Scalable, smart moderation that you control. Define automated rules and actions, and hook into AI or other external tools.':
+                '由你掌控的可扩展智能审核：自定义自动化规则与处置动作，并可对接 AI 或其它外部工具。',
+            'Advanced Metrics': '进阶指标',
+            'Measure the impact, health, acquisition and retention of your content. Highlight trends, identify top creators, and export actionable insights.':
+                '衡量内容的影响、健康度、获取与留存；发现趋势、识别头部创作者，并导出可执行的洞察。',
+            'Insider Invite': '内测邀请',
+            'Give selected creators from your community Early Access to test and create before taking integration live, ensuring a wealth of content on day one.':
+                '让社区中的精选创作者提前拿到访问权限进行测试与创作，上线首日就有丰富内容。',
+            /* <br> 拆分的 PLAY 段标题 */
+            'Unlimited content: in-game & out': '内容无限：游戏内与站外',
+            'Easily accessible UGC & mods for all your players - in-game and on your website. Drive sales and keep your community invested.':
+                '让所有玩家都能轻松获取 UGC 与模组 —— 游戏内与你的网站上都是如此；拉动销量，让社区持续投入。',
+            'Keep them coming back': '让玩家持续回归',
+            'Provide content to drive longtail retention. Games live with mod.io for over two years have maintained daily concurrent user counts within 50% of their peak on average.':
+                '用内容驱动长尾留存：接入 mod.io 两年以上的游戏，日均同时在线人数与峰值的差距平均不超过 50%。',
+            'Feed your hungry community': '满足渴望内容的社区',
+            'Everyone wants more content. Always. Providing in-game UGC & mods, compared to a third-party source, increases the consumption of UGC by 1500%.':
+                '每个人都想要更多内容，永远如此。与第三方来源相比，在游戏内提供 UGC 与模组可让 UGC 消费量提升 1500%。',
+            'Give them what they want': '给他们想要的',
+            'Alongside a built-in search engine and filtering, our algorithms automatically surface the highest quality content for your community. Use these insights into trending content to drive future development decisions or marketing strategy.':
+                '除内置搜索与筛选外，我们的算法会自动为你的社区呈现最高质量的内容；再借助热门内容洞察来指导后续开发决策或营销策略。',
+            'Lead the way on console': '在主机平台抢占先机',
+            'Providing mods & UGC to your console community is the natural evolution when it comes to content. Under 2% of games on console support UGC. Console communities on mod.io explore five times as much content as their PC counter-parts.':
+                '为主机社区提供模组与 UGC 是内容演进的自然一步：主机游戏中支持 UGC 的不足 2%，而 mod.io 上的主机社区浏览内容的量是 PC 同行的五倍。',
+            'Trusted and chosen by industry leaders': '行业领袖的选择与信赖',
+            /* 案例卡：标题是游戏名（UGC/品牌，保持原文），只有站方写的说明句进词库 */
+            "A critical success for official mod-support! How Baldur's Gate 3 mod support is built using mod.io white-label & cross-platform solutions.":
+                "官方模组支持的口碑成功案例！Baldur's Gate 3 的模组支持如何基于 mod.io 白标与跨平台方案构建。",
+            "How SnowRunner's cross-platform mod support contributed to a longer lifecycle, and increased player engagement & conversion.":
+                'SnowRunner 的跨平台模组支持如何延长产品生命周期，并提升玩家互动与转化。',
+            'Brace Yourself Games & Vortex Buffer pioneer work to bring cross-platform multiplayer mods, including scripting, from PC to consoles & mobile phones.':
+                'Brace Yourself Games 与 Vortex Buffer 的开创性工作：把含脚本的跨平台多人模组从 PC 带到主机与手机。',
+            /* 页尾独立 CTA 推广块（广告净化会隐藏整块，汉化仍要能翻：
+             * cleanup.js 的 modioHomeCtaBlock 按中英双态比对这两句，改动时两边同步） */
+            "Let's unlock your game's community potential": '释放你的游戏社区潜力',
+            'Want to know more about what we can do for your game or a demo?':
+                '想进一步了解我们能为你的游戏做些什么，或者看看演示吗？',
         },
 
         /* ---------------- 游戏门户列表 https://mod.io/g ---------------- */
         /* 实测：标题 h5 "Games"；卡片统计 "Total mods" / "Total dowloads"（站点原文少一个 n）/
-         * "Today's downloads"；顶部结果数 "356 Games shown"；筛选区 "Platforms:" / "Date live:" /
-         * 取值 All / Last day；分页 "Page 1…"。 */
+         * "Today's downloads"；顶部结果数 "356 Games shown"；筛选区标签 "Platforms:" / "Date live:"；
+         * 分页 "Page 1…"。筛选**取值**（含两组 All 与 Last day …）都在原生 <select> 的 option 里，
+         * 走的是文件末尾那条 `select option` 的 scoped 规则，这里不再登记页面级的通用短键。 */
         games: {
             'Games': '游戏',
             'Total mods': '模组总数',
@@ -136,21 +288,19 @@ SITES.push({
             "Today's downloads": '今日下载量',
             'Platforms:': '平台：',
             'Date live:': '上线时间：',
-            'All': '全部',
-            'Last day': '最近一天',
         },
 
         /* ---------------- 游戏页 https://mod.io/g/<game> ---------------- */
         /* 实测：标签 Featured / Mods / Collections / Guides / About & support；
-         * 排序 Trending；卡片统计 Total downloads / Filesize / Today's downloads；
-         * 订阅按钮 Subscribe / Subscribed；合集按钮 Add to collection。 */
+         * 排序 Trending 在筛选条的第三条原生 <select> 里（与门户同一个组件，走文件末尾的
+         * `select option` 规则，不在本页型登记页面级短键）；卡片统计 Total downloads / Filesize /
+         * Today's downloads；订阅按钮 Subscribe / Subscribed；合集按钮 Add to collection。 */
         game: {
             'Featured': '精选',
             'Mods': '模组',
             'Collections': '合集',
             'Guides': '指南',
             'About & support': '关于与支持',
-            'Trending': '热门趋势',
             'Total downloads': '总下载量',
             'Filesize': '文件大小',
             "Today's downloads": '今日下载量',
@@ -230,6 +380,37 @@ SITES.push({
                 [/^Date live (.+)$/, '上线日期 $1'],
             ],
         },
+        /* ---------------- 门户 / 游戏页 / 合集页的筛选枚举（v1.0.13，定点修正） ----------------
+         * 实机是**原生 <select>**（2026-12 抓取 https://mod.io/g 与 /g/snowrunner，见
+         * docs/evidence/modio-2026-12.md §8.2）：<select class="tw-flex tw-flex-1 …">
+         *   <option value="">All</option> …
+         *   平台（全是品牌/系统名，一个字节都不翻）：All / Windows / Mac / Linux / Android / iOS /
+         *         XBOX One / XBOX Series X/S / PlayStation 4 / PlayStation 5 / Nintendo Switch /
+         *         Nintendo Switch 2 / Oculus
+         *   上线时间：All("") / All(-1) / Last day / Last week / Last month / Last 3 months / Last year
+         *   排序：Trending / Recently added / Last updated / Most popular / Total mods / Alphabetical
+         * 这些是站方维护、跨游戏一致的受控枚举，但**只在真实 <select> 的 option 里**生效：
+         * 社区自由标签（SnowRunner 的 Truck / Car / 4x4 / Vehicle Tweak …）、docs 文档正文、
+         * 法律/条款正文与普通用户内容里恰好写成 All / Trending / Last week 的短词都不会被连带翻译。
+         * option 的 value 属性一个字节都不动（引擎只改文本节点）。 */
+        {
+            pages: ['games', 'game', 'collection'],
+            selector: 'select option',
+            dict: {
+                'All': '全部',
+                'Last day': '最近一天',
+                'Last week': '最近一周',
+                'Last month': '最近一月',
+                'Last 3 months': '最近三个月',
+                'Last year': '最近一年',
+                'Trending': '热门趋势',
+                'Recently added': '最近添加',
+                'Last updated': '最后更新',
+                'Most popular': '最受欢迎',
+                'Total mods': '模组总数',
+                'Alphabetical': '按名称排序',
+            },
+        },
         /* ---------------- docs.mod.io（Docusaurus 文档站） ----------------
          * 实机结构（2026-12 抓取 https://docs.mod.io/）：
          *   <a class="skipToContent_fXgn">Skip to main content</a>
@@ -279,6 +460,11 @@ SITES.push({
                 'Dependencies': '依赖项',
                 'Metrics': '指标',
                 'Third Party Trademark Notices': '第三方商标声明',
+                /* PLATFORMS 分组下的两个平台页（v1.0.13 实机侧栏：PC / Console / VR / Mobile）。
+                 * PC、VR 与 REST API / C++ SDK / Unreal / Unity / Discord 一样是品牌或代号，保持原文；
+                 * Console / Mobile 是站方固定分类名，翻成「主机」「移动端」。 */
+                'Console': '主机',
+                'Mobile': '移动端',
             },
         },
         {

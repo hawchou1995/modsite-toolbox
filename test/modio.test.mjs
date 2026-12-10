@@ -51,9 +51,12 @@ const MI_GAMES_HTML = `<!DOCTYPE html><html><body>
     <h5>Games</h5>
     <div>356 Games shown</div>
     <div class="filters">
-      <span>Platforms:</span><div>All</div><div>Windows</div>
-      <span>Date live:</span><div>All</div><div>Last day</div>
+      <span>Platforms:</span>
+      <select id="games-platform"><option value="">All</option><option value="Windows">Windows</option></select>
+      <span>Date live:</span>
+      <select id="games-datelive"><option value="">All</option><option value="-1">All</option><option value="Last day">Last day</option></select>
     </div>
+    <div id="plain-terms"><p id="plain-all">All</p><p id="plain-lastweek">Last week</p><p id="plain-trending">Trending</p></div>
     <a href="/g/drg"><div>Deep Rock Galactic</div>
       <div>Total mods</div><div>628</div>
       <div>Total dowloads</div><div>3.9M</div>
@@ -84,7 +87,8 @@ const MI_GAME_HTML = `<!DOCTYPE html><html><body>
   <main class="tw-size-full tw-dark">
     <h1>SnowRunner</h1>
     <nav class="tw-flex tw-gap-4"><a>Featured</a><a>Mods</a><a>Collections</a><a>Guides</a><a>About &amp; support</a></nav>
-    <div>Trending</div>
+    <div><select id="game-sort"><option value="downloads_today">Trending</option><option value="date_live">Recently added</option></select></div>
+    <p id="game-plain-trending">Trending</p>
     <div class="carousel tw-mb-20">
       <div class="tw-mx-4 tw-w-full mod-container-max-width">
         <div class="tw-relative"><div class="tw-overflow-x-hidden"><div><div class="tw-flex tw-gap-x-4">
@@ -301,6 +305,13 @@ test('门户列表页：固定 UI 与模板计数命中，句子正文不动', (
         '句子正文里的同形词不得翻译');
     assert.ok(d.body.textContent.includes('Deep Rock Galactic'), '游戏名不得翻译');
     assert.ok(d.body.textContent.includes('Windows'), '平台品牌名保持原文');
+    /* 筛选枚举只在真实 <select> 的 option 里翻：同样的短词出现在普通正文里必须原样 */
+    assert.deepStrictEqual(['plain-all', 'plain-lastweek', 'plain-trending'].map(id => d.getElementById(id).textContent),
+        ['All', 'Last week', 'Trending'], '普通正文里的筛选短词不得翻译');
+    assert.deepStrictEqual([...d.getElementById('games-datelive').options].map(o => o.value),
+        ['', '-1', 'Last day'], 'games 页 option value 被改写');
+    assert.deepStrictEqual([...d.getElementById('games-datelive').options].map(o => o.textContent.trim()),
+        ['全部', '全部', '最近一天'], 'games 页上线时间枚举未翻译');
     dom.window.close();
 });
 
@@ -317,6 +328,12 @@ test('游戏页（实机卡片 DOM）：真实按钮与统计标签可达，标�
         assert.ok(t.includes(zh), zh + ' 未翻译');
     }
     assert.strictEqual(d.querySelector('h1').textContent, 'SnowRunner', '游戏名（h1）不得翻译');
+    /* 排序枚举只在真实 <select> 里翻；同样一个 Trending 落在普通正文里必须原样 */
+    assert.deepStrictEqual([...d.getElementById('game-sort').options].map(o => o.textContent.trim()),
+        ['热门趋势', '最近添加'], '游戏页排序枚举未翻译');
+    assert.deepStrictEqual([...d.getElementById('game-sort').options].map(o => o.value),
+        ['downloads_today', 'date_live'], '游戏页 option value 被改写');
+    assert.strictEqual(text('game-plain-trending'), 'Trending', '普通正文里的 Trending 不得翻译');
     /* 实机控件：BUTTON > span.tw-transform / span.sr-only（v1.0.12 复验回归） */
     assert.strictEqual(text('act-subscribe'), '订阅', '卡片 Subscribe 未翻译');
     assert.strictEqual(text('act-collection'), '加入合集', '卡片 Add to collection 未翻译');
@@ -398,7 +415,9 @@ test('官网首页：营销站固定 UI 命中，正文段落不动；卡片与�
         assert.ok(t.includes(zh), zh + ' 未翻译');
     }
     assert.strictEqual(d.getElementById('hero-h1').textContent, '启用、创作、畅玩。', '主标题未翻译');
-    assert.ok(d.body.textContent.includes('mod.io provides a trusted solution'), '长段营销正文不在词表，保持原文');
+    /* 首页首屏那段固定营销说明（v1.0.13 起进词库，见 docs/evidence/modio-2026-12.md §8） */
+    assert.ok(t.includes('mod.io 为 PC、主机、移动端与 VR 平台上的用户生成内容与游戏内模组提供可靠的分发方案'),
+        '首页首屏固定长段应翻译');
     /* 卡片：标题/作者保持原文，真实按钮与统计标签翻 */
     assert.strictEqual(d.getElementById('game-card-title').textContent, 'GG Money Trucks and Trailers',
         '卡片标题不得翻译');
@@ -584,8 +603,10 @@ test('官网页尾 CTA 推广块：结构+文案+落点三重判定通过才隐�
     api.setCleanupEnabled(false);
     assert.strictEqual(d.getElementById('home-cta').hasAttribute('data-modszh-cleanup'), false, '关闭后仍有标记');
     assert.strictEqual(d.querySelector('style#mods-zh-cleanup'), null, '关闭后样式表未移除');
-    assert.ok(d.getElementById('home-cta').textContent.includes('Want to know more about what we can do for your game or a demo?'),
-        '关闭后块内文案被改动');
+    /* 块内文案此时已是译文（汉化开关仍开）：只要求问句存在、节点一个都没少，
+     * 且净化关掉后仍能被「再开」重新判定（见下面的双态用例）。 */
+    assert.ok(d.getElementById('home-cta').textContent.includes('想进一步了解我们能为你的游戏做些什么，或者看看演示吗？'),
+        '关闭净化后块内文案被改动');
     assert.strictEqual(api.ads().ads, 'off');
     /* 再开：重新标记（可逆） */
     api.setCleanupEnabled(true);
@@ -604,6 +625,420 @@ test('非官网页：没有 CTA 推广块就不标记；检测兼容仍如实 un
     assert.strictEqual(det.detect, 'unsupported', 'mod.io 没有已取证的检测 writer，必须如实 unsupported：' +
         JSON.stringify(det));
     dom.window.close();
+});
+
+console.log('[jsdom · mod.io 深度汉化（v1.0.13 实机组件）]');
+
+/* ---------------- 夹具：官网首页的固定段落 / 特性列表 / 分步 / 统计 / 案例 ----------------
+ * 结构逐自 2026-12 未登录 Chromium 的真实首页 DOM（`bsk get-html` 后按节点整理）：
+ *   · 首屏说明与四条特性是 <p>/<li> 单个文本节点；
+ *   · 几个大标题被站点用 <br> 拆成两个文本节点，工具包标题还把 all 放在 <i> 里、
+ *     CREATE 段说明把 your 放在 <b> 里 —— 夹具保留这些拆分，词条必须按片段命中；
+ *   · 统计条的数字在 <p class="tw-font-bold tw-text-5xl">，标签在紧跟的 <p class="tw-opacity-70 tw-uppercase">；
+ *   · 变现段带内联 /contact 链接（链接前有前缀文本节点，链接后是单独的 " . " 节点）；
+ *   · 案例卡标题是游戏名（UGC/品牌），说明句是站方文案；
+ *   · 页脚有 Resources / Case studies / Legal 三个栏目标题；
+ *   · 法律免责声明（商标句、© 行）属于法律文本，必须原样。
+ * 所有英文原文都取自实机 DOM，不是简化伪结构。 */
+const MI_HOME_DEEP_HTML = `<!DOCTYPE html><html><body>
+  <header>
+    <button type="button" id="hd-integrate"><span>Integrate a game</span></button>
+    <button type="button" id="hd-bell"><span class="sr-only" id="hd-bell-text">You have unread notifications</span></button>
+    <input id="hd-search" class="mod-placeholder-input" placeholder="Search games (Ctrl+K)">
+  </header>
+  <main>
+    <div class="mod-homepage-width tw-relative tw-pt-[6.5rem]" id="hero">
+      <p class="mod-h1" id="hero-title">Enable, Create, Play.</p>
+      <p class="mod-text-p-h6 tw-max-w-[32.5rem]" id="hero-sub">mod.io provides a trusted solution for the delivery of user generated content &amp; mods in-game on PC, Console, Mobile &amp; VR</p>
+      <ul id="hero-list"><li>White label integration in-game &amp; out</li><li>End-to-end content management</li><li>Live metrics &amp; insights dashboards</li><li>Premium UGC Monetization solutions</li></ul>
+      <div class="tw-flex"><button type="button" id="hero-cta"><span>Get started</span></button><a href="/contact" id="hero-contact">Chat to our team</a></div>
+    </div>
+    <section>
+      <p class="mod-h2 tw-mx-auto" id="trusted-a">The trusted platform for top publishers and studios</p>
+      <p class="mod-h2 mod-homepage-width">The trusted platform for <br> top publishers and studios </p>
+      <p class="mod-h2 tw-text-center">Official mod &amp; UGC support in 4 simple steps</p>
+      <div id="steps">
+        <p class="tw-w-fit tw-text-md">ENABLE</p>
+        <p class="tw-font-bold tw-text-lg">Ideate</p>
+        <p class="tw-opacity-70">Share your UGC goals with us. Plan UGC into your roadmap. Forecast UGC impact on revenue</p>
+        <p class="tw-font-bold tw-text-lg">Enable</p>
+        <p class="tw-opacity-70">Address UGC loading in engine. Integrate mod.io SDK &amp; plugins. Confirm mod.io service tier</p>
+        <p class="tw-font-bold tw-text-lg">Create</p>
+        <p class="tw-opacity-70">Confirm &amp; endorse creation tools. Onboard &amp; activate creators. Launch your custom UGC portal</p>
+        <p class="tw-font-bold tw-text-lg">Play</p>
+        <p class="tw-opacity-70">Release UGC on all systems. Monitor engagement &amp; activity. Retain (90%↑) &amp; sell more (23%↑)</p>
+      </div>
+    </section>
+    <section>
+      <p class="mod-h2 tw-text-center">Cross-platform UGC on <br> all systems &amp; stores </p>
+      <p class="mod-text-p-h6 tw-max-w-[700px]">The revolution isn't coming, it's already here. Be a UGC pioneer with mod.io.</p>
+      <p class="mod-text-p-h6 tw-max-w-[700px]">No matter the size of studio or publisher, we offer the best-in-class solution for implementing UGC &amp; mods. From a no-lift web solution to a bespoke white-label experience, we have all angles covered.</p>
+      <p class="tw-font-bold tw-text-lg">The total UGC &amp; mod toolkit for <i>all</i> games</p>
+      <p class="tw-opacity-70">End to end content management, integrated in-game and out, powered by easy to use dashboards, SDKs, and plugins. Backed by bleeding edge features and moderation tools.</p>
+      <p class="tw-font-bold tw-text-lg">The solution for all engines</p>
+      <p class="tw-opacity-70">Whether you're using Unreal, Unity, or a custom engine, our plugins and SDKs have you covered. We make integration quick and easy.</p>
+      <p class="tw-font-bold tw-text-lg">White Label</p>
+      <p class="tw-opacity-70">Features including custom SSO and an Embedded UGC Hub on your site give you control over all touch points and branding.</p>
+      <p class="tw-font-bold tw-text-lg">Modular In-Game UI</p>
+      <p class="tw-opacity-70">Use our pre-built customizable modular in-game UIs for Unity and Unreal to easily showcase your community's creativity.</p>
+      <p class="tw-font-bold tw-text-lg">Targeted releases &amp; moderation</p>
+      <p class="tw-opacity-70">Per-platform Moderation allows for easy version control and targeted releases across PC, console, and mobile.</p>
+      <p class="tw-text-2xl tw-mb-3">UGC Monetization Solutions</p>
+      <p class="tw-font-bold tw-text-lg">A turnkey UGC monetization functionality</p>
+      <p class="tw-opacity-70" id="monetize">Cross-platform &amp; secured premium UGC Marketplace, adaptable for any game; with a partner program, creator self onboard, customizable revenue share, and creator payouts. For more information, <a class="tw-space-x-1" href="/contact" id="monetize-link"> contact us </a> . </p>
+    </section>
+    <section>
+      <p class="mod-h2 mod-homepage-width">The trusted platform for <br> top publishers and studios </p>
+      <div id="stats">
+        <p class="tw-font-bold tw-text-5xl">3.5B+</p><p class="tw-opacity-70 tw-uppercase">Downloads</p>
+        <p class="tw-font-bold tw-text-5xl">41.5M+</p><p class="tw-opacity-70 tw-uppercase">Monthly active users</p>
+        <p class="tw-font-bold tw-text-5xl">1.9M+</p><p class="tw-opacity-70 tw-uppercase">UGC creators</p>
+        <p class="tw-font-bold tw-text-5xl">428</p><p class="tw-opacity-70 tw-uppercase">Live games</p>
+      </div>
+    </section>
+    <section>
+      <p class="tw-w-fit tw-text-md">CREATE</p>
+      <p class="mod-h2 tw-text-center">Build and engage with your <br> community in a safe space </p>
+      <p class="mod-text-p-h6 tw-max-w-[600px]">Drive sales and push retention with a content pipeline that never runs dry; focused on quality, safety, and <b>your</b> brand. </p>
+      <p class="mod-h5 tw-mb-4">Powerful Moderation Tools</p>
+      <p class="mod-text-p-md">All content passes through four levels of checks, giving you peace-of-mind that your community and brand are in safe hands.</p>
+      <p class="mod-h5 tw-mb-4">Accessible Dashboards</p>
+      <p class="mod-text-p-md">From community managers to devs and data analysts, our powerful and intuitive dashboards allow your team to easily get what they need. Safely share access using multiple permission tiers.</p>
+      <p class="mod-h5 tw-mb-4">In-game discovery</p>
+      <p class="mod-text-p-md">Make UGC available in-game, out of the box. Fully branded menus, console compliant, and memory efficient.</p>
+      <p class="mod-h5 tw-mb-4">Community Engagement</p>
+      <p class="mod-text-p-md">Run themed events and contests to engage top creators, providing a steady flow of content post-launch. Spotlight events and content to guide lulls in your marketing calendar.</p>
+      <p class="mod-h5 tw-mb-4">Rules Engine Moderation</p>
+      <p class="mod-text-p-md">Scalable, smart moderation that you control. Define automated rules and actions, and hook into AI or other external tools.</p>
+      <p class="mod-h5 tw-mb-4">Advanced Metrics</p>
+      <p class="mod-text-p-md">Measure the impact, health, acquisition and retention of your content. Highlight trends, identify top creators, and export actionable insights.</p>
+      <p class="mod-h5 tw-mb-4">Insider Invite</p>
+      <p class="mod-text-p-md">Give selected creators from your community Early Access to test and create before taking integration live, ensuring a wealth of content on day one.</p>
+    </section>
+    <section>
+      <p class="tw-w-fit tw-text-md">PLAY</p>
+      <p class="mod-h2 tw-text-center">Unlimited content: in-game &amp; out </p>
+      <p class="mod-text-p-h6 tw-max-w-[600px]">Easily accessible UGC &amp; mods for all your players - in-game and on your website. Drive sales and keep your community invested. </p>
+      <p class="mod-h5">Keep them coming back</p>
+      <p class="mod-text-p-md">Provide content to drive longtail retention. Games live with mod.io for over two years have maintained daily concurrent user counts within 50% of their peak on average.</p>
+      <p class="mod-h5">Feed your hungry community</p>
+      <p class="mod-text-p-md">Everyone wants more content. Always. Providing in-game UGC &amp; mods, compared to a third-party source, increases the consumption of UGC by 1500%.</p>
+      <p class="mod-h5">Give them what they want</p>
+      <p class="mod-text-p-md">Alongside a built-in search engine and filtering, our algorithms automatically surface the highest quality content for your community. Use these insights into trending content to drive future development decisions or marketing strategy.</p>
+      <p class="mod-h5">Lead the way on console</p>
+      <p class="mod-text-p-md">Providing mods &amp; UGC to your console community is the natural evolution when it comes to content. Under 2% of games on console support UGC. Console communities on mod.io explore five times as much content as their PC counter-parts.</p>
+    </section>
+    <section>
+      <p class="mod-h2 tw-max-w-[25rem]">Trusted and chosen by industry leaders</p>
+      <p class="mod-h5 tw-mb-4" id="case-bg3">Baldur's Gate 3</p>
+      <p class="mod-text-p-md tw-max-w-80">A critical success for official mod-support! How Baldur's Gate 3 mod support is built using mod.io white-label &amp; cross-platform solutions.</p>
+      <p class="mod-h5 tw-mb-4" id="case-snow">SnowRunner</p>
+      <p class="mod-text-p-md tw-max-w-80">How SnowRunner's cross-platform mod support contributed to a longer lifecycle, and increased player engagement &amp; conversion.</p>
+      <p class="mod-h5 tw-mb-4" id="case-crypt">Crypt of the Necrodancer</p>
+      <p class="mod-text-p-md tw-max-w-80">Brace Yourself Games &amp; Vortex Buffer pioneer work to bring cross-platform multiplayer mods, including scripting, from PC to consoles &amp; mobile phones.</p>
+    </section>
+    <div class="mod-homepage-width tw-text-center" id="home-cta">
+      <p class="mod-h2 tw-max-w-lg tw-mx-auto tw-mb-4">Let's unlock your game's community potential</p>
+      <p class="mod-text-p-h6 tw-mb-4">Want to know more about what we can do for your game or a demo?</p>
+      <div class="tw-flex"><button type="button" id="cta-start"><span>Get started</span></button><a class="mod-btn mod-btn-secondary" href="/contact" id="cta-chat">Chat to our team</a></div>
+    </div>
+  </main>
+  <footer>
+    <h6>Resources</h6><a href="/documentation">Documentation</a>
+    <h6>Case studies</h6><a href="/case-studies/baldurs-gate-3" id="foot-bg3">Baldur's Gate 3</a>
+    <h6>Legal</h6><a href="/terms">Terms of Use</a>
+    <p class="tw-text-xs tw-opacity-70" id="copyright"> © 2026 mod.io Pty Ltd </p>
+    <p class="tw-text-xs tw-opacity-70" id="iso">ISO 27001 certified</p>
+    <span class="tw-whitespace-pre-line tw-text-xs" id="trademark">"PlayStation Family Mark" is a registered trademark or trademark of Sony Interactive Entertainment Inc.
+"Nintendo Switch" is a trademark of Nintendo.
+ All trademarks are property of their respective owners.</span>
+  </footer>
+</body></html>`;
+
+test('官网首页深度汉化：固定段落/特性列表/分步/统计/特性卡/案例说明逐条可达', () => {
+    const dom = boot(MI_HOME_DEEP_HTML, 'https://mod.io/');
+    const d = dom.window.document;
+    const t = d.body.textContent;
+    /* 每条 [英文原文, 期望中文片段]：中文片段出现即证明该词条在**运行期可达**（不是死词条） */
+    const pairs = [
+        ['mod.io provides a trusted solution', 'mod.io 为 PC、主机、移动端与 VR 平台上的用户生成内容与游戏内模组提供可靠的分发方案'],
+        ['White label integration in-game & out', '游戏内外白标集成'],
+        ['End-to-end content management', '端到端内容管理'],
+        ['Live metrics & insights dashboards', '实时指标与洞察仪表盘'],
+        ['Premium UGC Monetization solutions', '高级 UGC 变现方案'],
+        ['Share your UGC goals with us.', '与我们分享你的 UGC 目标'],
+        ['Address UGC loading in engine.', '在引擎内接入 UGC 加载'],
+        ['Confirm & endorse creation tools.', '确认并认可创作工具'],
+        ['Release UGC on all systems.', '在所有平台发布 UGC'],
+        ['ENABLE', '接入'],
+        ['Cross-platform UGC on', '跨平台 UGC'],
+        ['all systems & stores', '覆盖所有平台与商店'],
+        ["The revolution isn't coming", '变革已经到来'],
+        ['No matter the size of studio or publisher', '无论工作室或发行商规模大小'],
+        ['The total UGC & mod toolkit for', 'UGC 与模组工具包，覆盖'],
+        ['End to end content management, integrated', '游戏内外一体化的端到端内容管理'],
+        ['The solution for all engines', '适用于所有引擎的方案'],
+        ["Whether you're using Unreal", '无论你使用 Unreal、Unity 还是自研引擎'],
+        ['White Label', '白标'],
+        ['Features including custom SSO', '自定义 SSO 与嵌入你站点的 UGC 中心'],
+        ['Modular In-Game UI', '模块化游戏内界面'],
+        ["Use our pre-built customizable", '轻松展示社区的创造力'],
+        ['Targeted releases & moderation', '定向发布与审核'],
+        ['Per-platform Moderation allows', '按平台分别审核'],
+        ['UGC Monetization Solutions', 'UGC 变现方案'],
+        ['A turnkey UGC monetization functionality', '开箱即用的 UGC 变现能力'],
+        ['Cross-platform & secured premium UGC Marketplace', '跨平台、安全的高级 UGC 市场'],
+        ['The trusted platform for', '顶级发行商与'],
+        ['top publishers and studios', '工作室共同信赖的平台'],
+        ['Monthly active users', '月活跃用户'],
+        ['UGC creators', 'UGC 创作者'],
+        ['Live games', '在线游戏'],
+        ['Build and engage with your', '与你的社区在安全空间中'],
+        ['community in a safe space', '共同构建与互动'],
+        ['Drive sales and push retention', '以永不枯竭的内容管线拉动销量与留存'],
+        ['brand.', '品牌。'],
+        ['Powerful Moderation Tools', '强大的审核工具'],
+        ['All content passes through four levels', '所有内容都要经过四层检查'],
+        ['Accessible Dashboards', '易用的仪表盘'],
+        ['From community managers to devs', '从社区经理到开发与数据分析人员'],
+        ['In-game discovery', '游戏内内容发现'],
+        ['Make UGC available in-game, out of the box.', '开箱即可在游戏内提供 UGC'],
+        ['Community Engagement', '社区运营'],
+        ['Run themed events and contests', '举办主题活动与赛事'],
+        ['Rules Engine Moderation', '规则引擎审核'],
+        ['Scalable, smart moderation', '由你掌控的可扩展智能审核'],
+        ['Advanced Metrics', '进阶指标'],
+        ['Measure the impact, health', '衡量内容的影响、健康度'],
+        ['Insider Invite', '内测邀请'],
+        ['Give selected creators from your community Early Access', '提前拿到访问权限进行测试与创作'],
+        ['Unlimited content: in-game & out', '内容无限：游戏内与站外'],
+        ['Easily accessible UGC & mods', '让所有玩家都能轻松获取 UGC 与模组'],
+        ['Keep them coming back', '让玩家持续回归'],
+        ['Provide content to drive longtail retention', '用内容驱动长尾留存'],
+        ['Feed your hungry community', '满足渴望内容的社区'],
+        ['Everyone wants more content', '每个人都想要更多内容'],
+        ['Give them what they want', '给他们想要的'],
+        ['Alongside a built-in search engine', '除内置搜索与筛选外'],
+        ['Lead the way on console', '在主机平台抢占先机'],
+        ['Providing mods & UGC to your console community', '为主机社区提供模组与 UGC'],
+        ['Trusted and chosen by industry leaders', '行业领袖的选择与信赖'],
+        ["A critical success for official mod-support!", "官方模组支持的口碑成功案例！Baldur's Gate 3"],
+        ["How SnowRunner's cross-platform mod support", 'SnowRunner 的跨平台模组支持如何延长产品生命周期'],
+        ['Brace Yourself Games & Vortex Buffer pioneer work', 'Brace Yourself Games 与 Vortex Buffer 的开创性工作'],
+        ["Let's unlock your game's community potential", '释放你的游戏社区潜力'],
+        ['Want to know more about what we can do for your game or a demo?', '想进一步了解我们能为你的游戏做些什么，或者看看演示吗？'],
+        ['Resources', '资源'],
+        ['Case studies', '案例研究'],
+        ['Legal', '法律'],
+        ['Integrate a game', '接入游戏'],
+        ['You have unread notifications', '你有未读通知'],
+        ['ISO 27001 certified', 'ISO 27001 认证'],
+    ];
+    for (const [en, zh] of pairs) {
+        assert.ok(!t.includes(en), '英文原文仍可见（词条未命中）：' + en);
+        assert.ok(t.includes(zh), '缺少译文：' + en + ' -> ' + zh);
+    }
+    /* 统计条数字与分步序号原样 */
+    assert.ok(t.includes('3.5B+') && t.includes('41.5M+') && t.includes('1.9M+') && t.includes('428'), '统计数字被改写');
+    assert.ok(t.includes('90%↑') && t.includes('23%↑') && t.includes('1500%') && t.includes('50%') && t.includes('2%'),
+        '文案里的百分比被改写');
+    /* 品牌与代号保持原文 */
+    for (const brand of ['mod.io', 'Unreal', 'Unity', 'SDK', 'SSO', 'UGC', 'PC', 'VR', 'AI']) {
+        assert.ok(t.includes(brand), '品牌/代号被翻译：' + brand);
+    }
+    dom.window.close();
+});
+
+test('官网首页：游戏名（UGC/品牌）、法律免责与版权行一个字节都不动', () => {
+    const dom = boot(MI_HOME_DEEP_HTML, 'https://mod.io/');
+    const d = dom.window.document;
+    assert.strictEqual(d.getElementById('case-bg3').textContent, "Baldur's Gate 3", '案例卡游戏名不得翻译');
+    assert.strictEqual(d.getElementById('case-snow').textContent, 'SnowRunner', '案例卡游戏名不得翻译');
+    assert.strictEqual(d.getElementById('case-crypt').textContent, 'Crypt of the Necrodancer', '案例卡游戏名不得翻译');
+    assert.strictEqual(d.getElementById('foot-bg3').textContent, "Baldur's Gate 3", '页脚案例链接文字不得翻译');
+    assert.strictEqual(d.getElementById('copyright').textContent, ' © 2026 mod.io Pty Ltd ', '版权行不得改写');
+    const tm = d.getElementById('trademark').textContent;
+    assert.ok(tm.includes('"PlayStation Family Mark" is a registered trademark'), '商标声明（法律文本）不得翻译');
+    assert.ok(tm.includes('"Nintendo Switch" is a trademark of Nintendo.'), '商标声明（法律文本）不得翻译');
+    assert.ok(tm.includes('All trademarks are property of their respective owners.'), '商标声明（法律文本）不得翻译');
+    /* 变现段：链接文字单独翻，链接 href 与句末标点节点原样 */
+    assert.strictEqual(d.getElementById('monetize-link').textContent, ' 联系我们 ', '内联链接文字未翻译');
+    assert.strictEqual(d.getElementById('monetize-link').getAttribute('href'), '/contact', '内联链接 href 被改动');
+    assert.ok(d.getElementById('monetize').textContent.trimEnd().endsWith('.'), '句末标点节点被吞掉');
+    dom.window.close();
+});
+
+test('官网首页：关闭汉化逐字还原（含 <br> 拆分标题与内联链接）', () => {
+    const dom = boot(MI_HOME_DEEP_HTML, 'https://mod.io/');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    assert.ok(d.body.textContent.includes('跨平台 UGC'), '开启时应有译文');
+    api.setEnabled(false);
+    const t = d.body.textContent;
+    assert.ok(t.includes('Cross-platform UGC on') && t.includes('all systems & stores'), '拆分标题未逐字还原');
+    assert.ok(t.includes('The trusted platform for') && t.includes('top publishers and studios'), '信任段未逐字还原');
+    assert.ok(t.includes('The total UGC & mod toolkit for') && t.includes('games'), '工具包标题未逐字还原');
+    assert.ok(t.includes('Drive sales and push retention with a content pipeline'), 'CREATE 段说明未还原');
+    assert.strictEqual(d.getElementById('monetize-link').textContent, ' contact us ', '内联链接文字未还原');
+    assert.ok(t.includes('White label integration in-game & out'), '特性列表未还原');
+    api.setEnabled(true);
+    assert.ok(d.body.textContent.includes('跨平台 UGC'), '再次开启未复原');
+    dom.window.close();
+});
+
+/* ---------------- 夹具：门户 / 游戏页的筛选条（实机三组原生 <select>） ----------------
+ * 实机（2026-12）：
+ *   <select class="…"><option value="">All</option><option value="Windows">Windows</option>…
+ *   第二组 value="" 与 value="-1" 都是 All（站点自己的两个「全部」），随后是 Last day …
+ *   第三组是排序：downloads_today(Trending) / date_live(Recently added) / date_updated(Last updated) /
+ *   downloads_total(Most popular) / mods_count_total(Total mods) / name(Alphabetical)
+ * 平台项全是品牌/系统名 —— 一个字节都不翻；option 的 value 与选中项也不动。 */
+const MI_FILTERS_HTML = `<!DOCTYPE html><html><body>
+  <header>
+    <input id="search" class="mod-placeholder-input" placeholder="Search  (Ctrl+K)">
+    <button id="bell"><span class="sr-only" id="bell-text">You have unread notifications</span></button>
+  </header>
+  <main>
+    <h5>Games</h5>
+    <div class="filters">
+      <select id="platform" class="tw-flex tw-flex-1">
+        <option value="">All</option><option value="Windows">Windows</option><option value="Mac">Mac</option>
+        <option value="Linux">Linux</option><option value="Android">Android</option><option value="iOS">iOS</option>
+        <option value="XBOX One">XBOX One</option><option value="XBOX Series X/S">XBOX Series X/S</option>
+        <option value="PlayStation 4">PlayStation 4</option><option value="PlayStation 5">PlayStation 5</option>
+        <option value="Nintendo Switch">Nintendo Switch</option><option value="Nintendo Switch 2">Nintendo Switch 2</option>
+        <option value="Oculus">Oculus</option>
+      </select>
+      <select id="datelive" class="tw-flex tw-flex-1">
+        <option value="">All</option><option value="-1">All</option><option value="Last day">Last day</option>
+        <option value="Last week">Last week</option><option value="Last month">Last month</option>
+        <option value="Last 3 months">Last 3 months</option><option value="Last year">Last year</option>
+      </select>
+      <select id="sort" class="tw-flex tw-flex-1">
+        <option value="downloads_today">Trending</option><option value="date_live">Recently added</option>
+        <option value="date_updated">Last updated</option><option value="downloads_total">Most popular</option>
+        <option value="mods_count_total">Total mods</option><option value="name">Alphabetical</option>
+      </select>
+    </div>
+    <div id="plain-enum-words">
+      <p id="plain-enum-all">All</p><p id="plain-enum-week">Last week</p>
+      <p id="plain-enum-sort">Alphabetical</p><p id="plain-enum-trending">Trending</p>
+    </div>
+  </main>
+</body></html>`;
+
+test('门户/游戏页筛选条：站方固定枚举中文化，平台品牌与 option value 原样', () => {
+    const dom = boot(MI_FILTERS_HTML, 'https://mod.io/g');
+    const d = dom.window.document;
+    const texts = sel => Array.from(d.getElementById(sel).options).map(o => o.textContent.trim());
+    const values = sel => Array.from(d.getElementById(sel).options).map(o => o.value);
+    /* 上线时间 */
+    assert.deepStrictEqual(texts('datelive'),
+        ['全部', '全部', '最近一天', '最近一周', '最近一月', '最近三个月', '最近一年'], '上线时间枚举未翻译');
+    assert.deepStrictEqual(values('datelive'), ['', '-1', 'Last day', 'Last week', 'Last month', 'Last 3 months', 'Last year'],
+        'option value 被改写');
+    /* 排序 */
+    assert.deepStrictEqual(texts('sort'),
+        ['热门趋势', '最近添加', '最后更新', '最受欢迎', '模组总数', '按名称排序'], '排序枚举未翻译');
+    assert.deepStrictEqual(values('sort'),
+        ['downloads_today', 'date_live', 'date_updated', 'downloads_total', 'mods_count_total', 'name'],
+        '排序 option value 被改写');
+    /* 平台：只有 All 是站方界面词，其余是品牌/系统名，逐项原样 */
+    assert.deepStrictEqual(texts('platform'),
+        ['全部', 'Windows', 'Mac', 'Linux', 'Android', 'iOS', 'XBOX One', 'XBOX Series X/S',
+            'PlayStation 4', 'PlayStation 5', 'Nintendo Switch', 'Nintendo Switch 2', 'Oculus'],
+        '平台枚举被误翻');
+    /* 搜索框与读屏提示：placeholder/文本都翻 */
+    assert.strictEqual(d.getElementById('search').getAttribute('placeholder'), '搜索（Ctrl+K）', '搜索占位符未翻译');
+    /* 同样的短词出现在普通正文（非 <select>）里必须原样 —— 定域只在 option 上 */
+    assert.deepStrictEqual(['plain-enum-all', 'plain-enum-week', 'plain-enum-sort', 'plain-enum-trending']
+        .map(id => d.getElementById(id).textContent),
+        ['All', 'Last week', 'Alphabetical', 'Trending'], '普通正文里的筛选短词不得翻译');
+    assert.strictEqual(d.getElementById('bell-text').textContent, '你有未读通知', '通知读屏文本未翻译');
+    dom.window.close();
+});
+
+/* ---------------- 夹具：游戏页卡片的社区自由标签 + 窄屏标签按钮 ----------------
+ * 实机（/g/snowrunner）：卡片里的标签是 <button><p class="tw-line-clamp-1 …">Truck</p></button>，
+ * 取值由社区自己维护（Truck / Car / 4x4 / Vehicle Tweak / Vehicle New …），不是站方枚举；
+ * 同时窄屏标签页按钮是 <button><span class="sr-only">About and support</span></button>（站方固定 UI）。 */
+const MI_GAME_TAGS_HTML = `<!DOCTYPE html><html><body>
+  <main>
+    <h1>SnowRunner</h1>
+    <div class="tw-relative lg:tw-hidden"><button class="tw-flex" id="tabs-btn"><span class="sr-only" id="tabs-label">About and support</span></button></div>
+    <a href="/g/snowrunner/m/sr-gg-money-trucks-and-trailers" id="card">
+      <span class="tw-text-md tw-font-bold tw-line-clamp-2 tw-break-words" id="card-title">GG Money Trucks and Trailers</span>
+      <div class="tw-space-y-2 tw-mt-2"><div class="tw-items-center tw-flex tw-space-x-2"><div class="tw-text-xs tw-flex tw-min-h-5">
+        <div class="tw-relative tw-max-w-1/2"><button class="tw-w-full tw-py-1 tw-px-2"><p class="tw-line-clamp-1" id="tag-1">Truck</p></button></div>
+        <div class="tw-relative tw-max-w-1/2"><button class="tw-w-full tw-py-1 tw-px-2"><p class="tw-line-clamp-1" id="tag-2">Car</p></button></div>
+        <div class="tw-relative tw-max-w-1/2"><button class="tw-w-full tw-py-1 tw-px-2"><p class="tw-line-clamp-1" id="tag-3">4x4</p></button></div>
+        <div class="tw-relative tw-max-w-1/2"><button class="tw-w-full tw-py-1 tw-px-2"><p class="tw-line-clamp-1" id="tag-4">Vehicle Tweak</p></button></div>
+      </div></div></div>
+      <button type="button"><span class="tw-transform" id="card-sub">Subscribe</span></button>
+    </a>
+  </main>
+</body></html>`;
+
+test('游戏页：社区自由标签（Truck/Car/4x4/Vehicle Tweak）保持原文，站方 About and support 照翻', () => {
+    const dom = boot(MI_GAME_TAGS_HTML, 'https://mod.io/g/snowrunner');
+    const d = dom.window.document;
+    assert.strictEqual(d.getElementById('tag-1').textContent, 'Truck', '社区自由标签 Truck 被误翻');
+    assert.strictEqual(d.getElementById('tag-2').textContent, 'Car', '社区自由标签 Car 被误翻');
+    assert.strictEqual(d.getElementById('tag-3').textContent, '4x4', '社区自由标签 4x4 被误翻');
+    assert.strictEqual(d.getElementById('tag-4').textContent, 'Vehicle Tweak', '社区自由标签 Vehicle Tweak 被误翻');
+    assert.strictEqual(d.getElementById('card-title').textContent, 'GG Money Trucks and Trailers', '卡片标题不得翻译');
+    assert.strictEqual(d.getElementById('card-sub').textContent, '订阅', '卡片真实按钮仍要翻译');
+    assert.strictEqual(d.getElementById('tabs-label').textContent, '关于与支持', 'About and support 未翻译');
+    dom.window.close();
+});
+
+test('docs.mod.io 侧栏平台项：Console/Mobile 翻译，PC/VR/API/SDK/引擎品牌保持原文', () => {
+    const html = `<!DOCTYPE html><html><body>
+      <nav class="menu thin-scrollbar menu_SIkG" id="docs-menu"><ul class="menu__list">
+        <li><a class="menu__link" id="m-unreal">Unreal</a></li>
+        <li><a class="menu__link" id="m-unity">Unity</a></li>
+        <li><a class="menu__link" id="m-sdk">C++ SDK</a></li>
+        <li><a class="menu__link" id="m-rest">REST API</a></li>
+        <li><a class="menu__link" id="m-pc">PC</a></li>
+        <li><a class="menu__link" id="m-console">Console</a></li>
+        <li><a class="menu__link" id="m-vr">VR</a></li>
+        <li><a class="menu__link" id="m-mobile">Mobile</a></li>
+        <li><a class="menu__link" id="m-discord">Discord</a></li>
+      </ul></nav>
+    </body></html>`;
+    const dom = boot(html, 'https://docs.mod.io/');
+    const d = dom.window.document;
+    assert.strictEqual(d.getElementById('m-console').textContent, '主机', 'Console 未翻译');
+    assert.strictEqual(d.getElementById('m-mobile').textContent, '移动端', 'Mobile 未翻译');
+    for (const [id, want] of [['m-unreal', 'Unreal'], ['m-unity', 'Unity'], ['m-sdk', 'C++ SDK'],
+        ['m-rest', 'REST API'], ['m-pc', 'PC'], ['m-vr', 'VR'], ['m-discord', 'Discord']]) {
+        assert.strictEqual(d.getElementById(id).textContent, want, '品牌/代号被翻译：' + want);
+    }
+    dom.window.close();
+});
+
+console.log('[jsdom · mod.io 页尾 CTA 双态（汉化开/关）]');
+
+test('页尾 CTA 判定双态：汉化开启（块内已是中文）与关闭（英文原文）都能被净化命中', () => {
+    /* ① 汉化开：块内文案已是译文，仍必须命中 */
+    const on = boot(MI_HOME_DEEP_HTML, 'https://mod.io/');
+    assert.ok(on.window.document.getElementById('home-cta').textContent.includes('想进一步了解'),
+        '汉化开启后块内文案应已是译文');
+    assert.strictEqual(on.window.document.getElementById('home-cta').getAttribute('data-modszh-cleanup'), 'ad',
+        '汉化开启状态下 CTA 未被标记（判定只认英文？）');
+    on.window.close();
+    /* ② 汉化关：块内文案回到英文原文，净化重新判定仍必须命中 */
+    const off = boot(MI_HOME_DEEP_HTML, 'https://mod.io/');
+    const d = off.window.document;
+    const api = off.window.__MODS_ZH__;
+    api.setEnabled(false);
+    assert.ok(d.getElementById('home-cta').textContent.includes('Want to know more about what we can do for your game or a demo?'),
+        '关闭汉化后块内文案应回到英文');
+    api.setCleanupEnabled(false);
+    api.setCleanupEnabled(true);
+    assert.strictEqual(d.getElementById('home-cta').getAttribute('data-modszh-cleanup'), 'ad',
+        '英文原文状态下 CTA 未被标记');
+    off.window.close();
 });
 
 console.log('\n' + passed + ' passed, ' + failures.length + ' failed');

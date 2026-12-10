@@ -1150,6 +1150,88 @@ await test('Help Center 固定控件翻译且文章正文保留', async () => {
     dom.window.close();
 });
 
+/* Help Center 首页的真实卡片结构（Help Scout 模板，2026-12 无登录抓取）：
+ *   <a class="category" id="category-10" href="/category/10-policies-and-guidelines">
+ *     <h3>Policies and Guidelines</h3>
+ *     <p>Important documents regarding the use of Nexus Mods services.</p>
+ *     <p class="article-count"><span class="notranslate">16</span> articles</p>
+ *   </a>
+ * 四张卡片里只有前两张带说明段；文章数由「数字节点 + 标签节点」拼成；
+ * 搜索无结果时站点显示 <div id="noResults" style="display:none;">No results found</div>。
+ * 正文（.prose / article）不属于任何规则，必须原样。 */
+const NX_HELP_CARDS_HTML = `<!DOCTYPE html><html><body>
+  <header class="navbar"><a class="brand" href="/"><img alt="Nexus Mods Site Help"></a></header>
+  <section id="docsSearch">
+    <form action="/search" method="GET" id="searchBar">
+      <input type="text" name="query" class="search-query" placeholder="Search the knowledge base" aria-label="Search the knowledge base" value="">
+      <button type="submit" aria-label="Search"><i class="icon-search"></i><span>Search</span></button>
+      <div id="serp-dd" style="display:none;"><ul class="result"></ul></div>
+    </form>
+  </section>
+  <div id="noResults" style="display:none;">No results found</div>
+  <section class="category-list">
+    <a class="category" id="category-10" href="/category/10-policies-and-guidelines">
+      <h3 id="cat-1-title">Policies and Guidelines</h3>
+      <p id="cat-1-desc">Important documents regarding the use of Nexus Mods services.</p>
+      <p class="article-count"><span class="notranslate" id="cat-1-count">16</span> articles </p>
+    </a>
+    <a class="category" id="category-26" href="/category/26-frequently-asked-questions">
+      <h3 id="cat-2-title">Frequently Asked Questions</h3>
+      <p id="cat-2-desc">Answers to many questions regarding Nexus Mods websites and services.</p>
+      <p class="article-count"><span class="notranslate" id="cat-2-count">32</span> articles </p>
+    </a>
+    <a class="category" id="category-6" href="/category/6-user-settings">
+      <h3 id="cat-3-title">Account Settings</h3>
+      <p class="article-count"><span class="notranslate" id="cat-3-count">10</span> articles </p>
+    </a>
+    <a class="category" id="category-11" href="/category/11-website-features">
+      <h3 id="cat-4-title">Website Features</h3>
+      <p class="article-count"><span class="notranslate" id="cat-4-count">7</span> articles </p>
+    </a>
+  </section>
+  <article class="article" id="help-body">
+    <p id="help-body-1">Important documents regarding the use of Nexus Mods services.</p>
+    <p id="help-body-2">Answers to many questions regarding Nexus Mods websites and services.</p>
+  </article>
+</body></html>`;
+
+await test('Help Center 首页卡片：两条栏目说明与动态文章数翻译，正文与计数数字原样', async () => {
+    const dom = boot(NX_HELP_CARDS_HTML, 'https://help.nexusmods.com/');
+    const d = dom.window.document;
+    const text = id => {
+        const el = d.getElementById(id);
+        assert.ok(el, '夹具缺少节点 ' + id);
+        return el.textContent;
+    };
+    /* 栏目标题（既有词库） */
+    assert.strictEqual(text('cat-1-title'), '政策与指南');
+    assert.strictEqual(text('cat-2-title'), '常见问题');
+    assert.strictEqual(text('cat-3-title'), '账号设置');
+    assert.strictEqual(text('cat-4-title'), '网站功能');
+    /* 两条栏目说明（v1.0.13 新增） */
+    assert.strictEqual(text('cat-1-desc'), '使用 Nexus Mods 服务的重要文档。', '栏目说明 1 未翻译');
+    assert.strictEqual(text('cat-2-desc'), '关于 Nexus Mods 网站与服务各类问题的解答。', '栏目说明 2 未翻译');
+    /* 动态文章数：数字节点原样，标签节点翻 */
+    for (const [card, count, n] of [['1', 'cat-1-count', '16'], ['2', 'cat-2-count', '32'],
+        ['3', 'cat-3-count', '10'], ['4', 'cat-4-count', '7']]) {
+        const p = d.getElementById('cat-' + card + '-desc') ? d.getElementById('cat-' + card + '-desc').parentElement
+            : d.getElementById(count).closest('.article-count');
+        assert.strictEqual(p.querySelector('.article-count') ? p.querySelector('.article-count').textContent.trim() : p.textContent.trim(),
+            n + ' 篇文章', '第 ' + card + ' 张卡片的文章数未翻译（数字必须原样）');
+        assert.strictEqual(d.getElementById(count).textContent, n, '计数数字被改写');
+    }
+    /* 搜索按钮与无结果空态（站点自己的固定文案） */
+    assert.strictEqual(d.querySelector('button[type="submit"]').getAttribute('aria-label'), '搜索', '搜索按钮 aria-label 未翻译');
+    assert.strictEqual(d.getElementById('noResults').textContent, '未找到结果', '搜索空态未翻译');
+    /* 帮助文章正文里的同形整句（不在 a.category 卡片里）：一个字节都不动。
+     * 正文容器不是 .prose（ignore 里的那一族），因此这里真的在考验 scoped 规则的定域。 */
+    assert.strictEqual(d.getElementById('help-body-1').textContent,
+        'Important documents regarding the use of Nexus Mods services.', '正文里的栏目说明同句不得翻译');
+    assert.strictEqual(d.getElementById('help-body-2').textContent,
+        'Answers to many questions regarding Nexus Mods websites and services.', '正文里的第二条同句不得翻译');
+    dom.window.close();
+});
+
 await test('API Docs 固定导航和控件翻译，代码与说明保留原文', async () => {
     const dom = boot(NX_API_HTML, 'https://api-docs.nexusmods.com/');
     const d = dom.window.document;
@@ -1668,10 +1750,15 @@ function nxSearchChipsPage() {
       <div><a data-e2eid="mod-tile-category" href="https://www.nexusmods.com/games/7daystodie/mods?categoryName=Vehicles">Vehicles</a></div>
     </div>
   </div>
+  <div id="plain-marketing">
+    <p id="plain-desktop-body">Browse more results for mods, collections and media everywhere.</p>
+    <p id="plain-learn-more">Learn more</p>
+    <p id="plain-with-premium">with premium</p>
+  </div>
 </body></html>`;
 }
 
-await test('页大小下拉营销说明（三节点拆分）翻译，首次打开/关闭重开/禁用还原都对', async () => {
+await test('页大小下拉营销说明（窄屏 md:hidden + 桌面 md:block 两块）翻译，首次打开/关闭重开/禁用还原都对', async () => {
     const dom = boot(nxBrowsePage(), 'https://www.nexusmods.com/games/7daystodie/mods');
     const d = dom.window.document;
     const api = dom.window.__MODS_ZH__;
@@ -1681,6 +1768,25 @@ await test('页大小下拉营销说明（三节点拆分）翻译，首次打�
         return d.querySelector('[id^="headlessui-listbox-options"]');
     };
     const marketing = panel => panel.querySelector('div.mt-4 p');
+    /* 桌面版营销块（md:block）：<p class="text-heading-xs"><span>Learn more</span>
+     * <span class="block text-premium-strong">with premium</span></p> + 一段整句说明 */
+    const desktop = panel => panel.querySelector('div[class~="md:block"]');
+    const DESKTOP_ZH = {
+        head: ['了解更多', '高级会员权益'],
+        body: '随处浏览更多模组、合集与媒体结果。',
+    };
+    const DESKTOP_EN = {
+        head: ['Learn more', 'with premium'],
+        body: 'Browse more results for mods, collections and media everywhere.',
+    };
+    const desktopParts = (label) => {
+        const box = desktop(d.querySelector('[id^="headlessui-listbox-options"]'));
+        assert.ok(box, label + '：桌面版营销块（div.md:block）不存在');
+        return {
+            head: [...box.querySelectorAll('p.text-heading-xs span')].map(n => n.textContent),
+            body: box.querySelector('p.text-body-sm').textContent,
+        };
+    };
     const assertTranslated = (label) => {
         const panel = d.querySelector('[id^="headlessui-listbox-options"]');
         assert.ok(panel, label + '：面板不存在');
@@ -1692,6 +1798,8 @@ await test('页大小下拉营销说明（三节点拆分）翻译，首次打�
             ['每页 20 项', '每页 40 项'], label + '：页大小选项');
         assert.strictEqual(p.querySelector('a').getAttribute('href'), 'https://www.nexusmods.com/premium',
             label + '：链接 href 不得改动');
+        /* 桌面版三节点：旧 dist 在 ≥md 视口实测仍是英文，这里逐节点锁死 */
+        assert.deepStrictEqual(desktopParts(label), DESKTOP_ZH, label + '：桌面版营销块译文');
     };
 
     mountPanel();
@@ -1709,6 +1817,7 @@ await test('页大小下拉营销说明（三节点拆分）翻译，首次打�
     assert.deepStrictEqual([...restored.querySelectorAll('span, a')].map(n => n.textContent),
         ['View more results for mods, collections and media with ', 'premium', '.'],
         '关闭后营销说明必须逐字还原（含首节点尾随空格）');
+    assert.deepStrictEqual(desktopParts('关闭后'), DESKTOP_EN, '关闭后桌面版营销块未逐字还原');
     api.setEnabled(true);
     assertTranslated('再次开启');
     dom.window.close();
@@ -1723,6 +1832,13 @@ await test('营销说明同串出现在 mod 标题/描述时保持原字节（�
         'View more results for mods, collections and media with premium.', 'mod 描述里的同串不得翻译');
     assert.strictEqual(tile.querySelector('[data-e2eid="mod-tile-title"]').textContent,
         'Title: 24 Hours: Avatars $1 中文 x', 'mod 标题里的同串不得翻译');
+    /* 桌面版营销块的三条文案在普通正文里（不在 listbox 面板里）同样一个字节都不动 */
+    assert.strictEqual(d.getElementById('plain-desktop-body').textContent,
+        'Browse more results for mods, collections and media everywhere.', '正文里的桌面版整句不得翻译');
+    assert.strictEqual(d.getElementById('plain-learn-more').textContent, 'Learn more',
+        '正文里的 Learn more 不得翻译');
+    assert.strictEqual(d.getElementById('plain-with-premium').textContent, 'with premium',
+        '正文里的 with premium 不得翻译');
 
     // 同一串进入固定 UI 面板（页大小下拉）时才翻译
     d.body.insertAdjacentHTML('beforeend', NX_PERPAGE_PANEL_HTML);
