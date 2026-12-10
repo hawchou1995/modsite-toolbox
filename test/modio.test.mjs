@@ -1122,6 +1122,432 @@ test('游戏内模组列表页：顶栏/读屏标签/区块标题/原生筛选�
     assert.strictEqual(d.getElementById('plain-top').textContent, 'Top rated', '正文里的同名单词不得翻译');
     dom.window.close();
 });
+console.log('[jsdom · mod.io v1.0.15 实页补采：计数 / 筛选面板 / 悬停气泡 / 徽标 / Add 菜单 / 抽屉]');
+
+/* 实机 2026-12 独立干净 Chromium：https://mod.io/g/drg/m（未登录取页）+ 登录态实点
+ * （Add 菜单、统计悬停气泡、聊天抽屉）。下面的类名与层次按实机 DOM 抄写，
+ * 只去掉动画长尾类与内联 SVG 的 path 数据；文案逐字来自实页。 */
+const MI_LIST_V115_HTML = `<!DOCTYPE html><html><body>
+  <header class="tw-flex">
+    <a class="mod-button-transition tw-group" href="/g" id="nav-games"><svg></svg>Browse games</a>
+    <button class="tw-cursor-default" id="add-trigger" aria-expanded="false">Add</button>
+  </header>
+  <!-- Add 菜单：body 直属浮层（登录态实点），三个按钮都是真实 <button>，没有 role -->
+  <div class="tw-fixed tw-flex tw-flex-col tw-text-left tw-bg-dark-1 mod-global--border-radius tw-shadow-lg tw-z-40" id="add-menu">
+    <button class="mod-btn tw-text-white" id="add-mod">Mod</button>
+    <button class="mod-btn tw-text-white" id="add-guide">Guide</button>
+    <button class="mod-btn tw-text-white" id="add-collection">Collection</button>
+  </div>
+  <!-- 聊天抽屉：role=menu 浮层（实点 DOM：tw-fixed tw-bg-dark-3 mod-util-scrollbar + tw-z-22） -->
+  <div role="menu" class="tw-fixed tw-bg-dark-3 mod-util-scrollbar tw-z-22" id="chat-drawer">
+    <div class="mod-text-theme">
+      <div class="tw-h-14 tw-flex tw-justify-between">
+        <h6 class="tw-font-bold tw-text-h6" id="chat-title">Chat</h6>
+      </div>
+      <div class="mod-util-scrollbar tw-overflow-y-auto mod-input--text-size">
+        <div class="tw-px-4 tw-space-x-2 tw-text-xs"><span id="chat-empty">You do not have any messages</span></div>
+        <!-- 聊天消息（同名负例）：聊天抽屉根没有实取的那条 ul 链，消息文本不得翻译 -->
+        <div class="tw-px-4 tw-space-x-2 tw-text-sm" id="chat-msg"><span id="chat-msg-privacy">Privacy</span><span id="chat-msg-terms">Terms</span></div>
+      </div>
+      <div class="mod-content mod-view-text" id="chat-preview">Chat</div>
+    </div>
+  </div>
+  <main>
+    <!-- 结果计数：div.tw-w-full.tw-justify-end > div.tw-mr-auto > p.tw-text-md.tw-font-medium.tw-truncate -->
+    <div class="tw-w-full tw-justify-end">
+      <div class="tw-mr-auto tw-whitespace-nowrap">
+        <p class="tw-text-md tw-font-medium tw-truncate" id="result-count">5,155 mods</p>
+      </div>
+    </div>
+    <!-- 筛选条标签：div.mod-bg-input-hover > span.mod-text-p-xs.tw-text-nowrap -->
+    <div class="tw-flex tw-gap-x-2">
+      <div class="mod-bg-input-hover"><span class="mod-text-p-xs tw-text-nowrap" id="chip-date">Date live: Today</span></div>
+      <div class="mod-bg-input-hover"><span class="mod-text-p-xs tw-text-nowrap" id="chip-sort">Sort: Recently added</span></div>
+      <div class="mod-bg-input-hover"><span class="mod-text-p-xs tw-text-nowrap" id="chip-sort-mixed">Sort: 最近添加</span></div>
+      <div class="mod-bg-input-hover"><span class="mod-text-p-xs tw-text-nowrap" id="chip-mylib">My library: Recently added</span></div>
+      <div class="mod-bg-input-hover"><span class="mod-text-p-xs tw-text-nowrap" id="chip-tags">Tags: Truck</span></div>
+    </div>
+    <!-- 筛选面板：三组折叠，标题在 span.tw-font-medium 里 -->
+    <div class="mod-border-theme-1" id="panel-approval">
+      <div>
+        <button class="tw-w-full tw-text-left tw-p-4" id="acc-approval-btn">
+          <div class="tw-justify-between"><span class="tw-font-medium" id="acc-approval">Approval Category</span><svg></svg></div>
+        </button>
+        <div>
+          <label class="mod-input--text-size"><input type="checkbox" checked id="cb-verified"><span id="opt-verified">Verified</span></label>
+          <label class="mod-input--text-size"><input type="checkbox" id="cb-approved"><span id="opt-approved">Approved</span></label>
+          <label class="mod-input--text-size"><input type="checkbox" id="cb-sandbox"><span id="opt-sandbox">Sandbox</span></label>
+        </div>
+      </div>
+    </div>
+    <div class="mod-border-theme-1" id="panel-type">
+      <div>
+        <button class="tw-w-full tw-text-left tw-p-4" id="acc-type-btn">
+          <div class="tw-justify-between"><span class="tw-font-medium" id="acc-type">Type</span><svg></svg></div>
+        </button>
+        <div>
+          <label class="mod-button-transition"><input type="checkbox" id="cb-cosmetic"><span id="opt-cosmetic">Cosmetic</span></label>
+          <label class="mod-button-transition"><input type="checkbox" id="cb-audio"><span id="opt-audio">Audio</span></label>
+          <label class="mod-button-transition"><input type="checkbox" id="cb-framework"><span id="opt-framework">Framework</span></label>
+          <label class="mod-button-transition"><input type="checkbox" id="cb-gameplay"><span id="opt-gameplay">Gameplay</span></label>
+          <label class="mod-button-transition"><input type="checkbox" id="cb-qol"><span id="opt-qol">QoL</span></label>
+          <label class="mod-button-transition"><input type="checkbox" id="cb-visual"><span id="opt-visual">Visual</span></label>
+          <label class="mod-button-transition"><input type="checkbox" id="cb-tools"><span id="opt-tools">Tools</span></label>
+        </div>
+      </div>
+    </div>
+    <div class="mod-border-theme-1" id="panel-gv">
+      <div>
+        <button class="tw-w-full tw-text-left tw-p-4" id="acc-gv-btn">
+          <div class="tw-justify-between"><span class="tw-font-medium" id="acc-gv">Game Version</span><svg></svg></div>
+        </button>
+        <div>
+          <label class="mod-input--text-size"><input type="checkbox" id="cb-1390"><span id="gv-1390">1.39.0</span></label>
+          <label class="mod-input--text-size"><input type="checkbox" id="cb-1385"><span id="gv-1385">1.38.5</span></label>
+        </div>
+      </div>
+    </div>
+    <!-- 卡片 1：徽标 / 标题同名 / 悬停气泡在卡片内 / 溢出计数 / 自由标签
+         注意：实机卡片锚点里**嵌套**着作者 <a>（Vue createElement 生成的合法 DOM），而字符串夹具
+         走 HTML 解析器——内层 <a> 会触发外层锚点的 adoption-agency 收尾，把已解析的子节点整体
+         搬到锚点之后（外层 innerHTML 变空）。因此作者链接放到卡片同级（与既有 MI_GAME_HTML 的
+         「作者 A[href*='/u/'] 与卡片同级」口径一致），其余结构保持原型。 -->
+    <a href="/g/drg/m/cosmetic-restriction-remover" class="mod-button-transition tw-flex tw-flex-col tw-h-full" id="card-1">
+      <div class="tw-relative tw-aspect-video">
+        <button type="button" class="mod-input--height-small tw-rounded-full tw-bg-dark-1" id="badge-box-1">
+          <p class="tw-line-clamp-1 tw-text-ellipsis" id="badge-1">Cosmetic</p>
+        </button>
+        <span class="tw-text-md tw-font-bold tw-line-clamp-2 tw-break-words" id="title-1">Cosmetic</span>
+        <div class="tw-flex tw-items-center tw-gap-x-1 tw-opacity-50 tw-text-xs">
+          <span class="sr-only">Total downloads 9.5M</span><span class="tw-whitespace-nowrap">9.5M</span>
+        </div>
+        <div class="tw-relative" id="tt-host-1">
+          <div class="tw-fixed tw-pointer-events-none"><div class="tw-rounded tw-shadow-md tw-font-normal tw-bg-primary tw-text-primary-text" id="tt-downloads">Total downloads</div></div>
+        </div>
+        <div class="tw-min-h-5 tw-justify-between">
+          <div class="tw-relative tw-hidden"><span class="tw-text-right tw-text-nowrap" id="more-1">+ 3 more</span></div>
+        </div>
+        <div class="tw-relative tw-max-w-1/2"><button class="tw-w-full tw-py-1 tw-px-2"><p class="tw-line-clamp-1 tw-text-nowrap tw-text-ellipsis" id="free-tag-in-card">Cosmetic</p></button></div>
+      </div>
+    </a>
+    <a href="/g/drg/u/someone" class="tw-truncate tw-font-medium tw-text-xs tw-opacity-70" id="author-1">Gaskellgames</a>
+    <!-- 卡片 2：+3 more 写法 / 标题恰好是 "+ 3 more" -->
+    <a href="/g/drg/m/another-mod" class="mod-button-transition tw-flex tw-flex-col tw-h-full" id="card-2">
+      <div class="tw-relative tw-aspect-video">
+        <span class="tw-text-md tw-font-bold tw-line-clamp-2 tw-break-words" id="title-2">+ 3 more</span>
+        <div class="tw-min-h-5 tw-justify-between">
+          <div class="tw-relative tw-hidden"><span class="tw-text-right tw-text-nowrap" id="more-2">+3 more</span></div>
+        </div>
+      </div>
+    </a>
+    <!-- 卡片外的悬停气泡（聊天入口按钮：同结构，主题色换成 *-hover） -->
+    <div class="tw-relative" id="tt-host-chat">
+      <div class="tw-fixed tw-pointer-events-none"><div class="tw-rounded tw-shadow-md tw-font-normal tw-bg-primary-hover tw-text-primary-hover-text" id="tt-chat">Chat</div></div>
+    </div>
+    <div class="tw-relative" id="tt-host-today">
+      <div class="tw-fixed tw-pointer-events-none"><div class="tw-rounded tw-shadow-md tw-font-normal" id="tt-today">Today\u2019s downloads</div></div>
+    </div>
+    <div class="tw-relative" id="tt-host-filesize">
+      <div class="tw-fixed tw-pointer-events-none"><div class="tw-rounded tw-shadow-md tw-font-normal" id="tt-filesize">Filesize</div></div>
+    </div>
+    <div class="tw-relative" id="tt-host-updated">
+      <div class="tw-fixed tw-pointer-events-none"><div class="tw-rounded tw-shadow-md tw-font-normal" id="tt-updated">Last updated</div></div>
+    </div>
+    <div class="tw-relative" id="tt-host-notify">
+      <div class="tw-fixed tw-pointer-events-none"><div class="tw-rounded tw-shadow-md tw-font-normal" id="tt-notify">Notifications</div></div>
+    </div>
+    <!-- 结构外的同形文本：全部必须保持原文 -->
+    <p id="plain-count">5,155 mods</p>
+    <p id="plain-sort">Sort: by downloads and rating</p>
+    <p id="plain-approval">Approval Category</p>
+    <span id="plain-tools">Tools</span>
+    <span id="plain-notifications">Notifications</span>
+  </main>
+  <!-- 左轨底部按钮弹出的导航抽屉（2026-12 宽屏 1510x950 实页复验：/g/drg/m 点左轨底部按钮
+       触发 role=menu 浮层，**不是页脚**）。结构逐字实取；DOM 文本是 Title Case
+       （Company / Studios），CSS 只做 uppercase。链接标签的文字在内联 span 里。 -->
+  <div role="menu" class="tw-fixed tw-bg-dark-3 tw-z-30" id="nav-drawer">
+    <div class="mod-util-scrollbar mod-text-theme tw-overflow-x-hidden">
+      <ul class="tw-w-full tw-font-medium tw-space-y-3">
+        <li><p class="tw-uppercase tw-font-normal" id="f-company">Company</p></li>
+        <li><a class="mod-button-transition" href="/g/add/" id="f-addgame"><span>Add your game</span></a></li>
+        <li><a class="mod-button-transition" href="#" id="f-newsletter"><span>Newsletter</span></a></li>
+        <li><p class="tw-uppercase tw-font-normal" id="f-studios">Studios</p></li>
+        <li><a class="mod-button-transition" href="/terms" id="f-terms"><span>Terms</span></a></li>
+        <li><a class="mod-button-transition" href="/aup" id="f-acceptable"><span>Acceptable Use</span></a></li>
+        <li><a class="mod-button-transition" href="/privacy" id="f-privacy"><span>Privacy</span></a></li>
+        <li><a class="mod-button-transition" href="/refund" id="f-refund"><span>Refund</span></a></li>
+        <li><a class="mod-button-transition" href="/monetization" id="f-monetization"><span>Monetization</span></a></li>
+        <li><a class="mod-button-transition" href="/bugbounty" id="f-bugbounty"><span>Bug Bounty</span></a></li>
+        <li><a class="mod-button-transition" href="/trademarks" id="f-trademarks"><span>Trademarks</span></a></li>
+        <li><a class="mod-button-transition" href="/report/dmca" id="f-dmca"><span>DMCA</span></a></li>
+      </ul>
+    </div>
+    <p id="f-legal">These Terms of Service govern your use of mod.io. Our Privacy Policy and Acceptable Use policy form part of them.</p>
+    <p id="f-copyright">\u00a9 2026 mod.io Pty Ltd</p>
+  </div>
+  <!-- 无关抽屉：同一套词条、结构不同（无 role=menu / tw-bg-dark-3，内层是 tw-overflow-y-auto）。
+       同名文本必须保持原文 —— 新选择器只认实取的那条链。 -->
+  <div class="tw-fixed tw-bg-dark-1 mod-util-scrollbar" id="other-drawer">
+    <div class="mod-util-scrollbar mod-text-theme tw-overflow-y-auto">
+      <ul class="tw-w-full tw-font-medium tw-space-y-3">
+        <li><p class="tw-uppercase tw-font-normal" id="other-company">Company</p></li>
+        <li><a class="mod-button-transition" href="/terms" id="other-terms"><span>Terms</span></a></li>
+        <li><a class="mod-button-transition" href="/privacy" id="other-privacy"><span>Privacy</span></a></li>
+      </ul>
+    </div>
+  </div>
+  <!-- 法律正文（抽屉之外）：同名裸词不得翻译 -->
+  <div id="legal-plain"><p id="legal-privacy">Privacy</p><p id="legal-terms">Terms</p></div>
+  <!-- 页脚：既有 footer 规则保留（其它页型仍按页脚翻） -->
+  <footer id="site-footer"><a href="/terms" id="ft-terms">Terms</a><a href="/dmca" id="ft-dmca">DMCA</a></footer>
+</body></html>`;
+
+test('游戏内模组列表 v1.0.15：计数/筛选条前缀/筛选面板/悬停气泡/徽标/溢出计数/Add 菜单/抽屉/页脚', () => {
+    const dom = boot(MI_LIST_V115_HTML, 'https://mod.io/g/drg/m');
+    const d = dom.window.document;
+    const text = id => d.getElementById(id).textContent;
+    assert.strictEqual(dom.window.__MODS_ZH__.page, 'mods', '页型应为 mods');
+
+    /* 结果计数：数字与千分位原样 */
+    assert.strictEqual(text('result-count'), '5,155 个模组', '结果计数未翻译或数字被改写');
+    assert.strictEqual(text('plain-count'), '5,155 mods', '结构外的同形计数不得翻译');
+
+    /* 筛选条：只换前缀，选中值逐字节保留（含已被 option 规则翻过的混态） */
+    assert.strictEqual(text('chip-date'), '上线时间：Today', 'Date live: 前缀未翻译');
+    assert.strictEqual(text('chip-sort'), '排序：Recently added', 'Sort: 前缀未翻译');
+    assert.strictEqual(text('chip-sort-mixed'), '排序：最近添加', '混态下已翻选中值被破坏');
+    assert.strictEqual(text('chip-mylib'), '我的库：Recently added', 'My library: 前缀未翻译');
+    assert.strictEqual(text('chip-tags'), '标签：Truck', 'Tags: 前缀未翻译或自由标签被改写');
+    assert.strictEqual(text('plain-sort'), 'Sort: by downloads and rating', '结构外用 Sort: 开头的正文不得翻译');
+
+    /* 筛选面板：三组标题的真实字面（第一组是 Approval Category） */
+    assert.strictEqual(text('acc-approval'), '批准类别', 'Approval Category 未翻译');
+    assert.strictEqual(text('acc-type'), '类型', 'Type 未翻译');
+    assert.strictEqual(text('acc-gv'), '游戏版本', 'Game Version 未翻译');
+    assert.strictEqual(text('plain-approval'), 'Approval Category', '结构外的 Approval Category 不得翻译');
+    /* 组内选项 */
+    assert.strictEqual(text('opt-verified'), '已验证', 'Verified 选项未翻译');
+    assert.strictEqual(text('opt-approved'), '已批准', 'Approved 选项未翻译');
+    assert.strictEqual(text('opt-sandbox'), '沙盒', 'Sandbox 选项未翻译');
+    assert.deepStrictEqual(
+        ['opt-cosmetic', 'opt-audio', 'opt-framework', 'opt-gameplay', 'opt-qol', 'opt-visual', 'opt-tools'].map(text),
+        ['外观', '音频', '框架', '玩法', '体验优化', '视觉', '工具'], 'Type 枚举未翻译');
+    /* Game Version 下的数字原样 */
+    assert.deepStrictEqual(['gv-1390', 'gv-1385'].map(text), ['1.39.0', '1.38.5'], '版本号被改写');
+    assert.deepStrictEqual(['cb-verified', 'cb-cosmetic'].map(id => d.getElementById(id).checked), [true, false],
+        '复选框状态被改写');
+
+    /* 悬停气泡：卡片内（穿透 a[href*="/m/"] 保护）与卡片外都要可达 */
+    assert.strictEqual(text('tt-downloads'), '总下载量', '卡片内悬停气泡未翻译');
+    assert.strictEqual(text('tt-today'), '今日下载量', '弯撇号 Today’s downloads 未翻译');
+    assert.strictEqual(text('tt-chat'), '聊天', '聊天入口的悬停气泡未翻译');
+    assert.strictEqual(text('tt-filesize'), '文件大小', 'Filesize 气泡未翻译');
+    assert.strictEqual(text('tt-updated'), '最后更新', 'Last updated 气泡未翻译');
+    assert.strictEqual(text('tt-notify'), '通知', 'Notifications 气泡未翻译');
+    assert.strictEqual(text('plain-notifications'), 'Notifications', '结构外的 Notifications 不得翻译');
+
+    /* 卡片：DRG 受控类型徽标翻译；同名标题、自由标签与作者原样 */
+    assert.strictEqual(text('badge-1'), '外观', 'DRG 卡片类型徽标未翻译');
+    assert.strictEqual(text('title-1'), 'Cosmetic', '卡片标题（同名）不得翻译');
+    assert.strictEqual(text('free-tag-in-card'), 'Cosmetic', '卡片内自由标签（另一套按钮类）不得翻译');
+    assert.strictEqual(text('author-1'), 'Gaskellgames', '作者不得翻译');
+    assert.strictEqual(d.getElementById('card-1').getAttribute('href'), '/g/drg/m/cosmetic-restriction-remover',
+        '卡片 href 被改写');
+    /* 溢出计数：两种写法都覆盖，标题里的同形串不动 */
+    assert.strictEqual(text('more-1'), '还有 3 个', '"+ 3 more" 未翻译');
+    assert.strictEqual(text('more-2'), '还有 3 个', '"+3 more" 未翻译');
+    assert.strictEqual(text('title-2'), '+ 3 more', '标题恰好是溢出计数模板时不得翻译');
+
+    /* Add 菜单：三个标题翻译，按钮与类名/role 一个字节不动 */
+    assert.deepStrictEqual(['add-mod', 'add-guide', 'add-collection'].map(text), ['模组', '指南', '合集'],
+        'Add 菜单三项未翻译');
+    assert.strictEqual(d.getElementById('add-mod').getAttribute('class'), 'mod-btn tw-text-white', '按钮 class 被改写');
+    assert.strictEqual(d.getElementById('add-mod').getAttribute('role'), null, '按钮被加了 role');
+    assert.strictEqual(d.getElementById('add-menu').querySelectorAll('button').length, 3, '按钮数量被改动');
+
+    /* 聊天抽屉：标题与空态翻译，抽屉里的消息正文（mod-content）与同名消息文本不翻 */
+    assert.strictEqual(text('chat-title'), '聊天', '抽屉标题 Chat 未翻译');
+    assert.strictEqual(text('chat-empty'), '你没有任何消息', '抽屉空态句未翻译');
+    assert.strictEqual(text('chat-preview'), 'Chat', '抽屉里的消息正文（UGC）不得翻译');
+    assert.deepStrictEqual(['chat-msg-privacy', 'chat-msg-terms'].map(text), ['Privacy', 'Terms'],
+        '聊天消息里的同名文本不得翻译（聊天抽屉不在导航抽屉的链上）');
+
+    /* 左轨底部按钮弹出的导航抽屉：分组标题（li > p）与链接标签（li > a，文字在内联 span）都要翻 */
+    assert.strictEqual(text('f-company'), '公司', 'Company 未翻译');
+    assert.strictEqual(text('f-studios'), '工作室', 'Studios 未翻译');
+    assert.deepStrictEqual(['f-newsletter', 'f-addgame', 'f-terms', 'f-acceptable', 'f-privacy', 'f-refund',
+        'f-monetization', 'f-bugbounty', 'f-trademarks'].map(text),
+        ['订阅通讯', '添加你的游戏', '条款', '可接受使用', '隐私', '退款', '变现', '漏洞赏金', '商标'],
+        '抽屉里的公司 / 法务链接标签未翻译');
+    assert.strictEqual(text('f-dmca'), 'DMCA', 'DMCA 应保持原文');
+    /* 内联 span 本身也要命中（不是只翻 a 的直接文本节点） */
+    assert.strictEqual(d.querySelector('#f-addgame > span').textContent, '添加你的游戏',
+        '链接内联 span 里的文本未翻译');
+    assert.strictEqual(d.querySelector('#f-trademarks > span').textContent, '商标', '内联 span 未覆盖（Trademarks）');
+    assert.deepStrictEqual(['f-addgame', 'f-terms', 'f-acceptable', 'f-privacy', 'f-refund', 'f-monetization',
+        'f-bugbounty', 'f-trademarks', 'f-dmca'].map(id => d.getElementById(id).getAttribute('href')),
+        ['/g/add/', '/terms', '/aup', '/privacy', '/refund', '/monetization', '/bugbounty', '/trademarks',
+            '/report/dmca'], '抽屉链接落点被改写');
+    assert.strictEqual(d.getElementById('nav-drawer').getAttribute('role'), 'menu', '抽屉 role 被改写');
+    assert.strictEqual(d.getElementById('nav-drawer').querySelectorAll('li').length, 12, '抽屉条目数量被改动');
+    assert.strictEqual(text('f-legal'),
+        'These Terms of Service govern your use of mod.io. Our Privacy Policy and Acceptable Use policy form part of them.',
+        '法务正文不得翻译');
+    assert.strictEqual(text('f-copyright'), '© 2026 mod.io Pty Ltd', '版权短模板不得改写');
+
+    /* 同名负例：无关抽屉 / 法律正文裸词 —— 新选择器只认实取的那条链，不按「部分类名」放大 */
+    assert.deepStrictEqual(['other-company', 'other-terms', 'other-privacy'].map(text),
+        ['Company', 'Terms', 'Privacy'], '无关抽屉里的同名文本不得翻译');
+    assert.deepStrictEqual(['legal-privacy', 'legal-terms'].map(text), ['Privacy', 'Terms'],
+        '抽屉外的法律正文裸词不得翻译');
+
+    /* 既有 footer 规则保留：页脚里的链接标签照旧翻 */
+    assert.deepStrictEqual(['ft-terms', 'ft-dmca'].map(text), ['条款', 'DMCA'], '页脚规则被破坏');
+    dom.window.close();
+});
+
+test('v1.0.15：同结构同名在别的社区（SnowRunner）不翻 —— 受控类型徽标只对 DRG 生效', () => {
+    const html = MI_LIST_V115_HTML.replace('/g/drg/m/cosmetic-restriction-remover',
+        '/g/snowrunner/m/sr-gg-money-trucks-and-trailers')
+        .replace('/g/drg/m/another-mod', '/g/snowrunner/m/sr-utils')
+        .replace('/g/drg/u/someone', '/g/snowrunner/u/gaskellgames');
+    const dom = boot(html, 'https://mod.io/g/snowrunner/m');
+    const d = dom.window.document;
+    const text = id => d.getElementById(id).textContent;
+    assert.strictEqual(dom.window.__MODS_ZH__.page, 'mods', '页型应为 mods');
+    /* 受控类型**徽标**只在 DRG 取证：SnowRunner 卡片上的同结构同名保持原文 */
+    assert.strictEqual(text('badge-1'), 'Cosmetic', '其它社区的同结构卡片徽标不得翻译');
+    /* 筛选**面板**是站方共享组件（Type 枚举由站点维护，跨社区一致），照旧翻译 */
+    assert.strictEqual(text('opt-cosmetic'), '外观', '站方共享的类型筛选组应仍然翻译');
+    assert.strictEqual(text('acc-type'), '类型', '站方共享的折叠组标题应仍然翻译');
+    /* 与游戏无关的站方模板仍然生效（结构锚点限定，与社区无关） */
+    assert.strictEqual(text('result-count'), '5,155 个模组', '列表计数模板应仍然生效');
+    assert.strictEqual(text('chip-sort'), '排序：Recently added', '筛选条前缀应仍然生效');
+    assert.strictEqual(text('more-1'), '还有 3 个', '溢出计数模板应仍然生效');
+    assert.strictEqual(text('tt-downloads'), '总下载量', '悬停气泡是站方组件，应仍然生效');
+    assert.strictEqual(text('add-mod'), '模组', 'Add 菜单是站方组件，应仍然生效');
+    dom.window.close();
+});
+
+test('v1.0.15：/g/<game>/r 与 /g/<game>/c 列表页可达（详情页仍不扩）', () => {
+    for (const url of ['https://mod.io/g/drg/r', 'https://mod.io/g/drg/c', 'https://mod.io/g/drg/r/']) {
+        const dom = boot(MI_LIST_V115_HTML, url);
+        const d = dom.window.document;
+        assert.strictEqual(dom.window.__MODS_ZH__.page, 'mods', url + ' 应判成 mods 页型');
+        assert.strictEqual(d.getElementById('result-count').textContent, '5,155 个模组', url + ' 计数未翻译');
+        assert.strictEqual(d.getElementById('acc-type').textContent, '类型', url + ' 折叠组标题未翻译');
+        dom.window.close();
+    }
+    /* 详情层本轮不扩：/g/drg/r/<slug> 不是 mods，列表计数与面板规则不装载 */
+    const detail = boot(MI_LIST_V115_HTML, 'https://mod.io/g/drg/r/some-guide');
+    const dd = detail.window.document;
+    assert.strictEqual(detail.window.__MODS_ZH__.page, 'global', '指南详情页不应判成 mods');
+    assert.strictEqual(dd.getElementById('result-count').textContent, '5,155 mods',
+        '详情页不该装载列表计数规则');
+    assert.strictEqual(dd.getElementById('acc-type').textContent, 'Type', '详情页不该装载筛选面板规则');
+    detail.window.close();
+    /* 既有详情页判定不变 */
+    const mod = boot(MI_LIST_V115_HTML, 'https://mod.io/g/drg/m/cosmetic-restriction-remover');
+    assert.strictEqual(mod.window.__MODS_ZH__.page, 'mod', '模组详情页仍应判成 mod');
+    mod.window.close();
+});
+
+await testAsync('v1.0.15：动态注入 / 节点复用 / 开关逐字还原', async () => {
+    const dom = boot(MI_LIST_V115_HTML, 'https://mod.io/g/drg/m');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    const text = id => d.getElementById(id).textContent;
+
+    /* ① 动态注入：SPA 拉到下一页时新插入的卡片、气泡与 Add 菜单项都要被翻译 */
+    const fresh = d.createElement('div');
+    fresh.innerHTML = '<a href="/g/drg/m/injected-mod" id="card-3">' +
+        '<button type="button" class="tw-rounded-full tw-bg-dark-1" id="badge-box-3">' +
+        '<p class="tw-line-clamp-1 tw-text-ellipsis" id="badge-3">Tools</p></button>' +
+        '<div class="tw-min-h-5 tw-justify-between"><div class="tw-relative tw-hidden">' +
+        '<span class="tw-text-right tw-text-nowrap" id="more-3">+ 2 more</span></div></div></a>' +
+        '<div class="mod-bg-input-hover"><span class="mod-text-p-xs tw-text-nowrap" id="chip-injected">' +
+        'Sort: Trending</span></div>';
+    d.querySelector('main').appendChild(fresh);
+    await wait(120);
+    assert.strictEqual(text('badge-3'), '工具', '动态插入的 DRG 徽标未翻译');
+    assert.strictEqual(text('more-3'), '还有 2 个', '动态插入的溢出计数未翻译');
+    assert.strictEqual(text('chip-injected'), '排序：Trending', '动态插入的筛选条前缀未翻译');
+
+    /* ①a2 导航抽屉是点击左轨底部按钮后才挂出的：晚到的 li（p 分组标题 + a 链接，文字在内联 span）
+     * 必须由观察器直接翻出来；同一批插进「无关抽屉」的 li 必须保持原文。 */
+    const drawerLi = d.createElement('li');
+    drawerLi.innerHTML = '<p class="tw-uppercase tw-font-normal" id="f-late-heading">Studios</p>';
+    d.querySelector('#nav-drawer ul').appendChild(drawerLi);
+    const lateLink = d.createElement('li');
+    lateLink.innerHTML = '<a class="mod-button-transition" href="/refund" id="f-late-link">' +
+        '<span id="f-late-span">Refund</span></a>';
+    d.querySelector('#nav-drawer ul').appendChild(lateLink);
+    const otherLi = d.createElement('li');
+    otherLi.innerHTML = '<a class="mod-button-transition" href="/terms" id="other-late-link">' +
+        '<span id="other-late-span">Terms</span></a>';
+    d.querySelector('#other-drawer ul').appendChild(otherLi);
+    await wait(120);
+    assert.strictEqual(text('f-late-heading'), '工作室', '动态插入的抽屉分组标题未翻译');
+    assert.strictEqual(text('f-late-span'), '退款', '动态插入的抽屉链接（内联 span）未翻译');
+    assert.strictEqual(d.getElementById('f-late-link').getAttribute('href'), '/refund', '动态插入的抽屉链接落点被改写');
+    assert.strictEqual(text('other-late-span'), 'Terms', '动态插入无关抽屉的同名文本不得翻译');
+
+    /* ①b hover 才挂出的浮层：实机形态是「卡片（a[href*="/m/"]，整棵忽略）内新增
+     *     div.tw-relative > div.tw-fixed.tw-pointer-events-none > div.tw-rounded…」。
+     * 引擎的动态入口只放行「命中 scoped allow 的 ignore 子节点」，因此这里必须在没有
+     * rescan 的情况下、仅靠观察器就翻出来（回归基线：修 engine 前这条一定失败）。 */
+    const bubble = '<div class="tw-fixed tw-pointer-events-none"><div class="tw-rounded tw-shadow-md ' +
+        'tw-font-normal tw-bg-primary tw-text-primary-text" id="ID">TEXT</div></div>';
+    const hoverHost = d.createElement('div');
+    hoverHost.className = 'tw-relative';
+    hoverHost.innerHTML = bubble.replace('ID', 'tt-hover').replace('TEXT', 'Today\u2019s downloads');
+    d.getElementById('card-1').querySelector('div.tw-relative').appendChild(hoverHost);
+    await wait(120);
+    assert.strictEqual(text('tt-hover'), '今日下载量', '已忽略卡片内 hover 插入的浮层未被扫描（engine 动态入口）');
+
+    /* ①c 新卡 wrapper：卡片锚点整棵保护仍然有效（裸文字不翻），卡内的浮层照旧可达 */
+    const newCard = d.createElement('div');
+    newCard.innerHTML = '<a href="/g/drg/m/newly-loaded" id="card-new">' +
+        '<span class="tw-text-md tw-font-bold" id="card-new-title">Subscribe</span>' +
+        '<span id="card-new-naked">Total downloads</span></a>';
+    d.querySelector('main').appendChild(newCard);
+    await wait(120);
+    assert.strictEqual(text('card-new-title'), 'Subscribe', '新插入卡片里的标题（同名 UGC）不得翻译');
+    assert.strictEqual(text('card-new-naked'), 'Total downloads', '新插入卡片里的裸文字不得翻译');
+    d.getElementById('card-new').querySelector('span').insertAdjacentHTML('afterend',
+        '<div class="tw-relative"><div class="tw-fixed tw-pointer-events-none">' +
+        '<div class="tw-rounded tw-shadow-md tw-font-normal" id="tt-in-newcard">Filesize</div></div></div>');
+    await wait(120);
+    assert.strictEqual(text('tt-in-newcard'), '文件大小', '新卡片包裹层内的浮层未翻译');
+
+    /* ② 节点复用：站点在同一个节点上换选中值（下拉改变），原文必须跟进 */
+    const chip = d.getElementById('chip-sort');
+    chip.firstChild.nodeValue = 'Sort: Last updated';
+    await wait(120);
+    /* 站点在同一个节点上换了选中值：只换前缀，值是站点当前写入的原文（不是 option 词条） */
+    assert.strictEqual(text('chip-sort'), '排序：Last updated', '节点复用后前缀未按新值翻译');
+
+    /* ③ 关闭开关：逐字回到站点当前原文（含复用后的新值） */
+    api.setEnabled(false);
+    assert.deepStrictEqual(
+        ['result-count', 'chip-date', 'chip-sort', 'acc-approval', 'opt-cosmetic', 'badge-1', 'more-1',
+            'add-mod', 'tt-downloads', 'chat-title', 'chat-empty', 'f-terms'].map(text),
+        ['5,155 mods', 'Date live: Today', 'Sort: Last updated', 'Approval Category', 'Cosmetic', 'Cosmetic',
+            '+ 3 more', 'Mod', 'Total downloads', 'Chat', 'You do not have any messages', 'Terms'],
+        '关闭开关后未逐字还原');
+
+    /* ④ 再打开：同一批节点重新翻译（幂等） */
+    api.setEnabled(true);
+    assert.deepStrictEqual(
+        ['result-count', 'chip-sort', 'acc-approval', 'opt-cosmetic', 'badge-1', 'more-1', 'add-mod',
+            'tt-downloads', 'chat-title', 'chat-empty', 'f-terms'].map(text),
+        ['5,155 个模组', '排序：Last updated', '批准类别', '外观', '外观', '还有 3 个', '模组',
+            '总下载量', '聊天', '你没有任何消息', '条款'],
+        '再次开启后未恢复译文');
+    dom.window.close();
+});
+
 console.log('\n' + passed + ' passed, ' + failures.length + ' failed');
 if (failures.length) {
     for (const f of failures) console.error('\n--- ' + f.name + '\n' + (f.error && f.error.stack || f.error));

@@ -2,7 +2,7 @@
 // @name         模组站工具箱
 // @name:en      Mod Site Toolbox
 // @namespace    https://github.com/hawchou1995/mods-zh
-// @version      1.0.14
+// @version      1.0.15
 // @description  中文化 Thunderstore、Nexus Mods 与 mod.io 的界面元素：导航、按钮、筛选器、分类、语言、排序、下载区、面包屑、相对时间与日期。含可独立开关的广告净化与广告拦截检测兼容（不伪造 Premium、不改下载地址）。不翻译模组名称、作者、描述与评论。问题反馈：https://qingju.me/
 // @description:en  Localize Thunderstore, Nexus Mods and mod.io UI into Simplified Chinese. Includes separately switchable ad cleanup and adblock-detection compatibility (no fake Premium, no download URL changes, no speed promise). Mod names, authors and descriptions stay untranslated. Feedback: https://qingju.me/
 // @author       hawchou1995
@@ -35,7 +35,7 @@
 (function () {
     'use strict';
 
-    const VERSION = "1.0.14";
+    const VERSION = "1.0.15";
 
 /* =============================================================================
  * _registry.js —— 站点注册表
@@ -1232,6 +1232,18 @@ const NX_COUNTED_LABELS = Object.freeze({
     'Interview': '访谈',
     'Review': '评测',
     'Story Driven': '剧情向',
+    /* 计数形态的固定标签（大写渲染的那批标签页与统计行）：计数原样保留。
+     * 说明：旧页 modtabs 的 span.tab-label 是 Title Case（见 mod 页词库），
+     * 这里兜住生产 CSS 转大写后 textContent 仍可能出现的全大写形态。 */
+    'DESCRIPTION': '描述',
+    'FILES': '文件',
+    'IMAGES': '图片',
+    'VIDEOS': '视频',
+    'ARTICLES': '文章',
+    'POSTS': '帖子',
+    'LOGS': '日志',
+    'STATS': '统计',
+    'CHANGELOGS': '更新日志',
 });
 
 function nxCountedLabel(all, label, count) {
@@ -1387,6 +1399,47 @@ const NX_SORT_VOCAB = Object.freeze({
     'Trending': '热门趋势',
 });
 
+/* ---- 2026-12 内容偏好面板与营销卡词表（v1.0.15）----
+ * 取证：docs/evidence/nexus-chrome-2026-12.md 第 7~10 节。
+ * 面板真实 DOM 由协调者取回（headlessui popover + z-dropdown + 唯一官方
+ * /settings/content-blocking 落点）；成人内容与 AI 段落都是站点固定文案，
+ * 段落里可能出现用户自填内容，因此这里只登记**整句**原文，不写宽松正则。
+ * 长说明句超过全局正则长度门槛，只能靠上下文词库精确命中。 */
+const NX_CONTENT_PREF_ZH = Object.freeze({
+    'Content preferences': '内容偏好',
+    'These preferences apply everywhere.': '这些偏好适用于全站。',
+    'Adult content': '成人内容',
+    'Hide adult content': '隐藏成人内容',
+    'Show adult content': '显示成人内容',
+    'Show adult content with blur': '显示成人内容（模糊）',
+    'Blurred content can be revealed on click': '模糊内容可点击后显示',
+    "Specify what type(s) of adult content you'd like to see": '指定你想看到的成人内容类型',
+    'Specify what type(s) of adult content you’d like to see': '指定你想看到的成人内容类型',
+    'Extreme violence': '极端暴力',
+    'Sexualised': '性化内容',
+    'Swearing/Profanity': '脏话 / 粗俗用语',
+    'Pornographic': '色情内容',
+    'Suicide': '自杀',
+    'Self-harm': '自残',
+    'Depression': '抑郁',
+    'Body stigma': '身材歧视',
+    'Eating disorder': '饮食失调',
+    'Harmful substances': '有害物质',
+    /* AI 段（真实词条，2026-12 面板实测） */
+    'AI usage': 'AI 使用',
+    "Specify what type(s) of AI-related content you'd like to see": '指定你想看到的 AI 相关内容类型',
+    'Specify what type(s) of AI-related content you’d like to see': '指定你想看到的 AI 相关内容类型',
+    'AI-Generated Content': 'AI 生成内容',
+    'AI produced the majority of the code, or the UI, or the voices, the dialogue, the translations, music or other assets.':
+        'AI 生成了大部分代码、界面、语音、对话、翻译、音乐或其他资产。',
+    'AI Assisted': 'AI 辅助',
+    'Developer-led code, content, or mod assets, with limited AI involvement, AI texture upscaling, AI audio upscaling/cleaning, AI concept art not in final mod content.':
+        '由开发者主导的代码、内容或模组资产，AI 参与有限：AI 材质放大、AI 音频放大 / 清理、未进入最终模组内容的 AI 概念图。',
+    'AI Media': 'AI 媒体',
+    'AI promotional art, thumbnails, videos, mod page descriptions or media outside of the mod content in-game.':
+        '模组内容之外的 AI 宣传图、缩略图、视频、模组页描述或媒体。',
+});
+
 /* 分类容器：实机是 [data-e2eid="category-filter"] 里一组 checkbox 标签 + 计数 span。
  * 各游戏社区的分类集合不同（HD2 的 Animations/Visuals，其他社区 Bodyslide/Characters/
  * Items/Monsters/Skills 等），这里统一维护一份，只在分类容器里生效。 */
@@ -1485,7 +1538,13 @@ SITES.push({
         '#CybotCookiebotDialog', '[id^="Cybot"]',
         'pre', 'code', 'kbd', 'textarea', '[contenteditable="true"]',
         '[class*="mod-description"]', '[class*="description-wrapper"]',
-        '[class*="comment"]', '[class*="Comment"]',
+        /* 评论正文：按正文/编辑器语义类忽略。v1.0.15 之前这里是
+         * '[class*="comment"]', '[class*="Comment"]' 整族，把站方控件
+         * （#comment_search 的 .comment-search 祖先、.comment-nav、.comment-reply 编辑器）
+         * 一起锁死了；而属性通道（placeholder）没有 allow 通道，只能收窄 ignore 解决。
+         * 正文语义类逐个保留，用户评论内容照旧不翻（见 docs 的已知边界）。 */
+        '.comment-content', '.comment-body', '[class*="commentText"]', '[class*="comment-text"]',
+        '[class*="commentBody"]', '[class*="comment-body"]',
         '[class*="markdown"]', '[class*="prose"]',
         '[class*="mod-title"]', '[class*="file-name"]',
         /* 旧文件页的文件名是 <dt class="file-expander-header"><div><p>文件名</p>，
@@ -1594,6 +1653,12 @@ SITES.push({
             'Sign out': '退出登录',
             'Trending Mods': '趋势模组',
             'Latest news': '最新消息',
+            'Latest mods': '最新模组',
+            'Content preferences': '内容偏好',
+            'LEARN MORE': '了解更多',
+            "Don't like what you see?": '不喜欢你看到的内容？',
+            'Don’t like what you see?': '不喜欢你看到的内容？',
+            'The powerful open-source mod manager from Nexus Mods.': '来自 Nexus Mods 的强大开源模组管理器。',
             'View all': '查看全部',
             'View more': '查看更多',
             'Updated': '已更新',
@@ -2156,6 +2221,32 @@ SITES.push({
             'AI-Generated': 'AI 生成',
             'AI Assisted': 'AI 辅助',
             'AI Media': 'AI 媒体',
+
+            /* ---------------- 旧详情页动作、面包屑与举报（v1.0.15，真实 DOM） ----------------
+             * 真实 DOM 由协调者取回（/helldivers2/mods/10652?tab=posts）：
+             *   #action-media .drop-down .btn .flex-label                 → Add media
+             *   ul.modactions a.toggle-track-mod .flex-label              → Track
+             *   ul.modtabs > li.mod-page-tab-* > a > span.tab-label        → Description/Files/Posts/Bugs/Logs/Stats
+             *   .sideitems.side-tags .sideitem a.popup-btn-ajax           → Tag this mod
+             * 标签页计数在相邻节点，数字一位不动；具体弹窗（Report a mod 选项）在末尾
+             * scoped 规则里按 role=dialog 定域。 */
+            'Add media': '添加媒体',
+            'Track': '追踪',
+            'Manual': '手动',
+            'Add images': '添加图片',
+            'Tag this mod': '为此模组添加标签',
+            'Description': '描述',
+            'Files': '文件',
+            'Posts': '帖子',
+            'Bugs': '缺陷',
+            'Logs': '日志',
+            'Stats': '统计',
+            'Changelogs': '更新日志',
+            'Report Abuse': '举报滥用',
+            'Report a mod': '举报模组',
+            /* 面包屑末段是分类名（旧页 /helldivers2/mods/10652 实测 User Interface）：
+             * 分类词表只在分类容器里生效，详情页面包屑这里补一条精确词条。 */
+            'User Interface': '用户界面',
         },
 
         /* ---------------- 账号页 users.nexusmods.com ---------------- */
@@ -2182,6 +2273,9 @@ SITES.push({
     patterns: [
         // "122,730 results"
         [/^([\d,]+) results$/, '共 $1 条结果'],
+        /* 评论计数（"13 comments" / "Posts: N comment(s)"）、"N kudos" 与
+         * "+N mods from this author" 都**不进**全页 patterns：这些形状作者在正文里也写得出。
+         * 它们只出现在已取证的评论区与作者行 UI 里，见文件末尾的 scoped 规则。 */
         // "Endorsements 479,848"（两个文本节点粘连的情形）
         [/^Endorsements\s+([\d,]+)$/, '认可数 $1'],
         [/^Downloads\s+([\d,]+)$/, '下载量 $1'],
@@ -2501,6 +2595,9 @@ SITES.push({
             dict: {
                 'Highly reliable setup and install.': '安装与配置高度可靠。',
                 'Handpicked by Nexus Mods for quality and reliability.': '由 Nexus Mods 精心挑选，品质可靠。',
+                /* 卡片下载数徽章的悬停说明（实 DOM 同一 z-tooltip 容器） */
+                'Total number of downloads, updates every 15 minutes.': '下载总次数，每 15 分钟更新一次。',
+                'Total number of downloads, updates every 15 minutes': '下载总次数，每 15 分钟更新一次',
             },
         },
         {
@@ -2572,6 +2669,366 @@ SITES.push({
             selector: '#noResults',
             dict: { 'No results found': '未找到结果' },
         },
+        {
+            /* ---- 内容偏好面板（v1.0.15）----
+             * 真实 DOM（协调者 2026-12 取页，见 docs/evidence/nexus-chrome-2026-12.md 第 7 节）：
+             *   触发 button[id^="headlessui-popover-button-"].nxm-button.nxm-button-secondary
+             *   面板 div[id^="headlessui-popover-panel-"].z-dropdown.scrollbar.overflow-y-auto
+             *     <h2>Content preferences</h2>
+             *     <a href="/settings/content-blocking">…</a>            ← 面板内唯一官方落点
+             *     <p class="text-body-md text-neutral-moderate">Adult content</p>
+             *     <p class="text-body-sm text-neutral-subdued">…说明…</p>
+             * 定域同时要求「headlessui popover 面板 + z-dropdown」与「面板里有官方
+             * /settings/content-blocking 链接」：站内其它 popover（时间范围、排序）不带该落点，
+             * 因此不会拿到这批词条；正文里恰好写同句的 UGC 不在面板内，保持原文。
+             * 成人内容与 AI 段落的长说明句都走词库精确命中（超过全局正则长度门槛）。 */
+            pages: 'all',
+            selector: 'div[id^="headlessui-popover-panel"].z-dropdown' +
+                ':has(a[href*="/settings/content-blocking"])',
+            dict: NX_CONTENT_PREF_ZH,
+        },
+        {
+            /* 内容偏好的触发按钮：同一实测 class（弹层关着时只有它在 DOM 里）。
+             * 只登记面板入口这一组固定串，不把整块面板词库搬到按钮上。 */
+            pages: 'all',
+            selector: 'button[id^="headlessui-popover-button"].nxm-button.nxm-button-secondary',
+            dict: {
+                'Content preferences': '内容偏好',
+                'Adult content': '成人内容',
+            },
+        },
+        {
+            /* ---- 游戏页 /games/<slug> 区块行（v1.0.15）----
+             * 真实 DOM（协调者 2026-12）：
+             *   <section …>
+             *     <div class="flex items-center justify-between">
+             *       <h2 …>Mods<span …>18,392</span></h2>
+             *       <a class="nxm-link nxm-link-variant-secondary" href="/games/<slug>/mods">View all</a>
+             * 链接属于 /games/ 族、命中全局 ignore 整族保护，这里只放行该行里的 nxm-link；
+             * 标题与计数是不同的文本节点，数字一位不动；卡片标题/摘要是 hardUgc，不受影响。 */
+            pages: ['game'],
+            selector: 'section .flex.items-center.justify-between',
+            allow: 'section .flex.items-center.justify-between a.nxm-link',
+            dict: {
+                'Mods': '模组',
+                'Collections': '合集',
+                'Media': '媒体',
+                'View all': '查看全部',
+            },
+        },
+        {
+            /* ---- 游戏页页头三标签 Mods / Collections / Media（v1.0.15，真实 DOM）----
+             * 真实 DOM（协调者 2026-12，见 docs/evidence/nexus-chrome-2026-12.md §8）：
+             *   <section aria-labelledby="game-header">
+             *     <div class="flex gap-x-4">
+             *       <div class="flex items-baseline gap-x-1">
+             *         <a class="nxm-link nxm-link-variant-secondary nxm-link-strong text-body-md"
+             *            href="/games/<slug>/mods">Mods</a>
+             *         <p class="…">18,392</p>
+             *       </div>
+             *       … collections / media 同形（href 后缀分别是 /collections、/media）…
+             * 与上面那条 `section .flex.items-center.justify-between`（View all 区块行）是
+             * **两处不同结构**，互不覆盖：标签链接同样落在 /games/ 族、命中全局 ignore 整族保护，
+             * 因此 allow 只放行这一层锚点自身（标签文本）；计数 <p> 是另一个文本节点，数字一位不动；
+             * 卡片标题/摘要（hardUgc）与页头其它 UGC 不受影响。 */
+            pages: ['game'],
+            selector: 'section[aria-labelledby="game-header"] div.flex.gap-x-4 > ' +
+                'div.flex.items-baseline.gap-x-1',
+            allow: 'section[aria-labelledby="game-header"] div.flex.gap-x-4 > ' +
+                'div.flex.items-baseline.gap-x-1 > ' +
+                'a.nxm-link.nxm-link-variant-secondary.nxm-link-strong.text-body-md',
+            dict: {
+                'Mods': '模组',
+                'Collections': '合集',
+                'Media': '媒体',
+            },
+        },
+        {
+            /* 游戏页时间范围控件（24 Hours / 7 Days / 14 Days / 28 Days / 1 Year）。
+             * 只翻单位、数字原样；只在控件容器里生效，同名模组标题/游戏名不受影响。 */
+            pages: ['game'],
+            selector: '[role="group"], [role="radiogroup"], [class~="group/select"], ' +
+                '[id^="headlessui-listbox-options"], [id^="headlessui-popover-panel"]',
+            dict: { 'All time': '所有时间' },
+            patterns: NX_TIME_OPTION_PATTERNS,
+        },
+        {
+            /* ---- 显示密度 / 排序 listbox 与面板底部偏好链接（v1.0.15，真实 DOM）----
+             * 真实 DOM（协调者复核）：显示菜单由
+             *   button[id^="headlessui-listbox-button"][aria-label="显示"] 打开
+             *   div[role="listbox"].z-dropdown 里 SPAN.line-clamp-2.grow 分别是
+             *   Standard / Compact / List；面板底部是拆节点链接
+             *   SPAN "Customise your" + A.nxm-link.nxm-link-variant-secondary
+             *     .nxm-link-info[href*="/settings/preferences"] "preference"。
+             * 排序值（Date Published / Last Updated / …）与当前按钮同在这个 listbox 词表里，
+             * 因此排序选项与当前显示值都通。拆句走 rawPatterns，链接元素与 href 一位不动。 */
+            pages: ['browse'],
+            selector: 'div[role="listbox"].z-dropdown, div[class~="z-dropdown"]',
+            dict: Object.assign({
+                'Standard': '标准',
+                'Compact': '紧凑',
+                'List': '列表',
+            }, NX_SORT_VOCAB),
+            rawPatterns: [
+                [/^Customise your\s*$/, '自定义你的'],
+                [/^preference\s*$/, '偏好'],
+                [/^preferences\s*$/, '偏好'],
+            ],
+        },
+        {
+            /* ---- 「每位作者最多 1 个新模组」提示与作者行（v1.0.15）----
+             * 实页文案：Showing max 1 new mod per author. / Show all / +N mods from this author。
+             * 容器类名未取到稳定锚点，因此只在 author / notice / status 语义容器里翻；
+             * 正文里同形的句子（.mod-description 等）仍由 ignore 挡在外面。 */
+            pages: ['browse', 'game'],
+            selector: '[role="status"], [class*="author"], [class*="notice"]',
+            dict: {
+                'Showing max 1 new mod per author.': '每位作者最多显示 1 个新模组。',
+                'Show all': '全部显示',
+            },
+            patterns: [[/^\+([\d,]+) mods? from this author$/, '该作者另有 $1 个模组']],
+        },
+        {
+            /* ---- 旧详情页动作控件与标签页（v1.0.15，真实 DOM）----
+             * 真实 DOM（协调者，/helldivers2/mods/10652?tab=posts）：
+             *   #action-media .drop-down .btn .flex-label               Add media
+             *   ul.modactions a.toggle-track-mod .flex-label            Track
+             *   ul.modtabs > li.mod-page-tab-* > a > span.tab-label     Description / Files / Posts / Bugs / Logs / Stats
+             *   .sideitems.side-tags .sideitem a.popup-btn-ajax         Tag this mod
+             * 标签页计数在相邻节点（数字一位不动）；这些锚点都不在 ignore 族里，
+             * 因此定域只为避免把同形 UGC（文件名/描述）卷进来。 */
+            pages: ['mod'],
+            selector: '#action-media, ul.modactions, ul.modtabs, .sideitems.side-tags',
+            dict: {
+                'Add media': '添加媒体',
+                'Track': '追踪',
+                'Untrack': '取消追踪',
+                'Tag this mod': '为此模组添加标签',
+                'Description': '描述',
+                'Files': '文件',
+                'Images': '图片',
+                'Videos': '视频',
+                'Posts': '帖子',
+                'Bugs': '缺陷',
+                'Logs': '日志',
+                'Stats': '统计',
+                /* 同页动作按钮（Manual / Add images / Link a new video）也在这几个容器里 */
+                'Manual': '手动',
+                'Add images': '添加图片',
+                'Link a new video': '关联新视频',
+            },
+        },
+        {
+            /* ---- 旧详情页评论区固定 UI（v1.0.15，真实 DOM）----
+             * 真实 DOM（协调者）：
+             *   #comment-container-wrapper #comment_search.form-field[placeholder="Search comments..."]
+             *   #comment-container > h2#comment-count                     "N comments"
+             *   #comment-container .comment-nav .pagination .navlabel     Pages
+             *   a#add-comment span.flex-label                             Add comment
+             *   .comment-head .comment-details ul.clearfix > li > span.status-supporter / .status-user
+             *   同 ul 的 li 自含 "N kudos"
+             *   ul.actions a.popup-btn-ajax span.flex-label               Report
+             *   a[id^=button-reply-to-] span.flex-label                   Reply
+             * 评论区整族在 ignore 里（用户评论正文），因此这里用 allow **只**放行上面这些
+             * 站方控件：评论正文 .comment-content / 编辑器 contenteditable 由 exclude 挡住。
+             * 快捷键（如 Insert image [ctrl+shift+1]）里的方括号内容逐字节保留。 */
+            pages: ['mod'],
+            /* #comment_search 在 #comment-container-wrapper 下、与 #comment-container 同级
+             * （协调者复核），所以按 wrapper 定域；计数标题只放行 h2#comment-count，
+             * 不放行整棵 h2，正文与同名的用户标题不受影响。 */
+            selector: '#comment-container, #comment-container-wrapper',
+            allow: '#comment-container h2#comment-count, ' +
+                '#comment-container-wrapper #comment_search, ' +
+                '#comment-container .comment-nav, ' +
+                '#comment-container .comment-nav a, #comment-container .comment-nav span, ' +
+                '#comment-container a#add-comment, ' +
+                '#comment-container ul.actions a.popup-btn-ajax, ' +
+                '#comment-container a[id^="button-reply-to-"], ' +
+                '#comment-container .comment-head .comment-details ul.clearfix > li',
+            exclude: '.comment-content, .comment-body, [class*="commentText"], ' +
+                '[contenteditable="true"], textarea, pre, code',
+            dict: {
+                'Search comments...': '搜索评论…',
+                'Add comment': '添加评论',
+                'Report': '举报',
+                'Reply': '回复',
+                'Pages': '页数',
+                'supporter': '支持者',
+                'member': '成员',
+            },
+            patterns: [
+                [/^([\d,]+) kudos$/i, '$1 赞许'],
+                [/^([\d,]+) comments?$/, '$1 条评论'],
+                [/^Posts: ([\d,]+) comments?$/, '帖子：$1 条评论'],
+            ],
+        },
+        {
+            /* ---- 旧详情页评论编辑器（WysiBB，真实 DOM）----
+             * 真实 DOM（协调者点开 Add comment 后确认编辑器是 WysiBB）：
+             *   #add-comment-form-0.comment-reply > div > h3            Add a new comment
+             *   回复框动态 id：[id^="add-comment-form-"].comment-reply（同形结构）
+             *   .wysibb-toolbar-btn.wbb-select.wbb-fontsize / .wbb-fontfamily > span.val
+             *   .choice-list label span.check-label                     Use emoticons
+             *   ul.actions a.submit-comment                            Submit
+             *   ul.actions a.btn                                       Cancel
+             * 工具按钮与动作只按上面这些站方控件锚点定域，**不**把整棵 .comment-reply
+             * 开放给通用词库；编辑器正文是 contenteditable，一个字节都不动。 */
+            pages: ['mod'],
+            selector: '[id^="add-comment-form-"].comment-reply > div > h3, ' +
+                '[id^="add-comment-form-"] .wysibb-toolbar, ' +
+                '[id^="add-comment-form-"] .choice-list, ' +
+                '[id^="add-comment-form-"] ul.actions',
+            /* .comment-reply 落在 .comment 类的软 ignore 树里（协调者复核），因此按同一批
+             * 站方控件写 allow，与 selector 一一对应；编辑器正文由 exclude 挡住。 */
+            allow: '[id^="add-comment-form-"] > div > h3, ' +
+                '[id^="add-comment-form-"] .wysibb-toolbar-btn.wbb-select, ' +
+                '[id^="add-comment-form-"] .choice-list label span.check-label, ' +
+                '[id^="add-comment-form-"] ul.actions a.submit-comment, ' +
+                '[id^="add-comment-form-"] ul.actions a.btn',
+            exclude: '.wysibb-text-editor, .wysibb-text, [contenteditable="true"], textarea, pre, code',
+            dict: {
+                'Add a new comment': '添加新评论',
+                'Font size': '字号',
+                'Font family': '字体',
+                'Use emoticons': '使用表情',
+                'Submit': '提交',
+                'Cancel': '取消',
+            },
+        },
+        {
+            /* ---- WysiBB 工具按钮悬浮提示（真实 hover 取证）----
+             * 临时节点：<span class="btn-tooltip">Insert image<ins …></ins>
+             *   <span class="tthotkey">[ctrl+shift+1]</span></span>
+             * 英文 "Insert image" 是直接文本节点，快捷键在独立 .tthotkey 节点，且没有 title 属性。
+             * 只翻实测到的动作名，快捷键节点由 exclude 原样保留（逐字节不变）。 */
+            pages: 'all',
+            selector: '.btn-tooltip',
+            /* 提示节点可能挂在编辑器同祖下（.comment 软 ignore），按节点自身放行；
+             * 正文、代码与快捷键节点由 exclude 挡住。 */
+            allow: '.btn-tooltip',
+            exclude: '.tthotkey, ins, kbd, .wysibb-text-editor, .wysibb-text, ' +
+                '[contenteditable="true"], textarea, pre, code',
+            dict: { 'Insert image': '插入图片' },
+            rawPatterns: [[/^Insert image\s*$/, '插入图片']],
+        },
+        {
+            /* ---- 举报弹窗（旧详情页 Report Abuse → Report a mod）----
+             * 弹窗文案是站点固定选项，用户填写的说明在 textarea / 富文本里（引擎跳过）。
+             * 选择器按 role=dialog 与旧站 modal 容器定域，页面上同名的模组标题/描述
+             * 不在容器内，保持原文。 */
+            pages: ['mod'],
+            selector: '[role="dialog"], [class*="modal"], [class*="Modal"]',
+            dict: {
+                'Report a mod': '举报模组',
+                "I'm having problems using this mod": '我在使用此模组时遇到问题',
+                'The mod does not work as expected.': '模组未按预期工作。',
+                "I don't like this content": '我不喜欢此内容',
+                'The mod features content that I disagree with.': '此模组包含我不认同的内容。',
+                'I believe this mod is breaking the rules': '我认为此模组违反了规则',
+                "This mod doesn't comply with the community guidelines.": '此模组不符合社区准则。',
+                'Read our Reporting Guidelines to learn more about our rules.': '阅读我们的举报准则，了解更多规则。',
+                'Reporting Guidelines': '举报准则',
+                'Next': '下一步',
+            },
+            /* 已知拆节点（截图直出）：Read our <a>Reporting Guidelines</a> to learn more about our rules.
+             * 三个片段各自精确命中，<a> 元素与 href 一位不动。 */
+            rawPatterns: [
+                [/^Read our\s*$/, '阅读我们的'],
+                [/^\s*to learn more about our rules\.$/, '，了解更多规则。'],
+            ],
+        },
+        {
+            /* ---- Vortex 推广块（旧页 button.rj-vortex-button，视觉大写）----
+             * 真实 DOM：<button class="rj-vortex-button">Learn more</button>（CSS 转大写）。
+             * 只在这个按钮上翻，正文里同名链接文案不受影响。 */
+            pages: 'all',
+            selector: 'button.rj-vortex-button',
+            dict: {
+                'Learn more': '了解更多',
+                'LEARN MORE': '了解更多',
+            },
+        },
+        {
+            /* ---- Steam 联盟卡（v1.0.15，真实 DOM）----
+             *   <section class="flex flex-col flex-wrap justify-between …">
+             *     <div class="flex flex-col gap-2 rounded-sm bg-surface-translucent-low backdrop-blur-xs">
+             *       <div class="flex items-center gap-2">
+             *         <a class="nxm-button nxm-button-secondary-filled-strong"
+             *            href="https://www.instant-gaming.com/en/9575-buy-helldivers-2-pc-game-steam-europe-and-us-and-canada/">
+             *           <span>Buy now</span></a>
+             *       </div>
+             *       <p>Affiliate link</p>
+             *     </div>
+             *   </section>
+             * 只在这张卡里翻 Buy now / Affiliate link（联盟标识双语）；落点 href 与
+             * 联盟标志都由净化模块的 guarded 规则复核，汉化不改任何 URL。
+             * Vortex 卡（另一段 div）没有商品落点，既不隐藏也不受影响。 */
+            pages: 'all',
+            selector: 'section[class~="flex-wrap"] div[class~="bg-surface-translucent-low"]',
+            dict: {
+                'Buy now': '立即购买',
+                'Affiliate link': '联盟链接',
+            },
+        },
+        {
+            /* ---- Premium 大图（v1.0.15，真实 DOM）----
+             *   <section class="flex items-center justify-center">
+             *     <div class="w-full space-y-8 rounded-lg border border-premium-moderate bg-center p-6">
+             *       <div class="flex flex-col items-start gap-6">
+             *         <div class="flex flex-col gap-y-3">
+             *           <div class="flex flex-col gap-y-2">
+             *             <p class="text-body-xl text-translucent-moderate">Try Premium free to
+             *                <strong>auto-install collections</strong>, get uncapped download speeds
+             *                and browse ad-free.</p>
+             * 视觉标题 "Get fast downloads with premium" 拆成两节点（premium 单独着色），
+             * 因此整句走词库、拆句走 rawPatterns；CTA（Start free trial / 开始免费试用）与
+             * 官方落点 users.nexusmods.com/account/billing/premium 一律不动。
+             * 旧窄条（div.bg-premium-weak）与页脚试用块由既有规则负责，互不替代。 */
+            pages: 'all',
+            /* 卡内的可见文案只有营销标题与试用说明两段；视觉标题与正文不在同一层容器里，
+             * 因此按「卡内 p / h2 / h3」定域，而不是钉死某一层 div。 */
+            selector: 'div[class~="border-premium-moderate"] p, ' +
+                'div[class~="border-premium-moderate"] h2, ' +
+                'div[class~="border-premium-moderate"] h3',
+            dict: {
+                'Try Premium free to auto-install collections, get uncapped download speeds and browse ad-free.':
+                    '免费试用 Premium：自动安装合集、不限速下载，并无广告浏览。',
+                'Get fast downloads with premium': '开通会员，下载更快',
+            },
+            /* 大横幅的强调节点可能拆成多段（截图直出：auto-install collections /
+             * uncapped download speeds / browse ad-free 各自成节点）。先按最长片段命中，
+             * 再兜住单段与连接词，任意一种拆法都读得通。 */
+            rawPatterns: [
+                [/^Try Premium free to\s*$/, '免费试用 Premium，'],
+                [/^,\s*get uncapped download speeds and browse ad-free\.$/, '，享不限速下载与无广告浏览。'],
+                [/^auto-install collections$/, '自动安装合集'],
+                [/^uncapped download speeds$/, '不限速下载'],
+                [/^browse ad-free$/, '无广告浏览'],
+                [/^,\s*get\s*$/, '，'],
+                [/^\s*and\s*$/, '与'],
+                [/^\.$/, '。'],
+                [/^Get fast downloads with\s*$/, '开通会员，'],
+                [/^premium$/, '下载更快'],
+            ],
+        },
+        {
+            /* ---- Premium 促销外壳里的试用 CTA（v1.0.15，真实 DOM）----
+             * ① 游戏页大图卡：div.border-premium-moderate … <a class="nxm-button" href=…>
+             *      <span>Start free trial</span></a>
+             * ② 浏览/游戏页顶部窄条：div.bg-premium-weak … a.nxm-button[href]，落点是
+             *      官方会员/注册页（https://users.nexusmods.com/account/billing/premium 或
+             *      …/register?premium=…，与 src/cleanup.js 的 nxOfficialPremiumHref 同一口径）。
+             * 两处外壳里的 CTA 文案统一成「免费试用」（与 browse 词库的 Start free trial 同译），
+             * href 一个字节都不动。窄条按**落点**二次定域：账号/账单历史/到期/取消这类功能性
+             * 入口既不在这两个外壳里、落点也不是官方会员页，一律保持原文（用例有反例）。 */
+            pages: 'all',
+            selector: 'div[class~="border-premium-moderate"] a.nxm-button[href], ' +
+                'div[class~="bg-premium-weak"] a.nxm-button' +
+                '[href^="https://users.nexusmods.com/account/billing/premium"], ' +
+                'div[class~="bg-premium-weak"] a.nxm-button' +
+                '[href*="users.nexusmods.com/register"][href*="premium="]',
+            dict: { 'Start free trial': '免费试用' },
+        },
     ],
 });
 
@@ -2591,6 +3048,11 @@ SITES.push({
  * 词条全部来自真实渲染文本；模组名/作者/描述/评论/文件名不进词表。
  * h1 整体忽略（游戏名、模组名都在 h1 上），因此恰好叫 Share / Collections 的模组名不会被翻。
  * ========================================================================== */
+
+/* 聊天抽屉的真实根（登录态实点取证）：role=menu 的浮层，稳定类是
+ *   tw-fixed / tw-bg-dark-3 / mod-util-scrollbar（还带 tw-z-22）。
+ * 只取 role 与这三个稳定类，**不取 z-index 与主题色类**，换主题/层级时不至于失配。 */
+const MODIO_CHAT_DRAWER = 'div[role="menu"].tw-fixed.tw-bg-dark-3.mod-util-scrollbar';
 
 SITES.push({
     id: 'modio',
@@ -2646,9 +3108,12 @@ SITES.push({
         /* 游戏内模组列表 https://mod.io/g/<game>/m（无 slug 段）：v1.0.13 及以前落到 global 页型，
          * 结果原生筛选（上线时间 / 平台 / 排序）与区块标题一条词库都没装载，整页仍是英文。
          * 这是独立页型（mods），词库 alias 到 game，筛选枚举与区块标题在下面的 scoped 规则里
-         * 显式带上本页型；URL 判定只认「/g/<game>/m」与「/g/<game>/m/」，带 slug 的详情页
-         * 仍由下一条规则判成 mod（不在本次改动范围）。 */
-        if (/^\/g\/[^/]+\/m\/?$/.test(path)) return 'mods';
+         * 显式带上本页型；带 slug 的详情页仍由下一条规则判成 mod（不在本次改动范围）。
+         * v1.0.15：Add 菜单实链实测 Guides 落 /g/<game>/r、Collections 落 /g/<game>/c，
+         * 两者与 /g/<game>/m 是同一套列表外壳（同样的结果计数、筛选面板与卡片），
+         * 因此**列表层**一并判成 mods；详情层（/g/<game>/r/<slug>、/g/<game>/c/<slug>）
+         * 本轮显式不扩，仍落到 global，避免把未取证的详情结构当成已适配。 */
+        if (/^\/g\/[^/]+\/(?:m|r|c)\/?$/.test(path)) return 'mods';
         if (/^\/g\/[^/]+\/m\//.test(path)) return 'mod';
         if (/^\/g\/[^/]+\/collections(?:\/|$)/.test(path)) return 'collection';
         if (/^\/g\/[^/]+\/?$/.test(path)) return 'game';
@@ -2687,6 +3152,9 @@ SITES.push({
             'Allow All': '全部允许',
             'Previous': '上一页',
             'Next': '下一页',
+            /* 聊天抽屉（Chat / You do not have any messages）**不进 global**：
+             * 抽屉结构已取证，规则按 role=menu 的浮层根定域（见下面 MODIO_CHAT_DRAWER 两条
+             * scoped 规则），不会按部分类名或 body 翻别处同名的标签与 UGC。 */
 
             /* ---------------- 门户与站点的真实控件（v1.0.13 实机复验） ----------------
              * 实机取样（2026-12，未登录 Chromium）：
@@ -3002,6 +3470,228 @@ SITES.push({
                 'Highest rated': '评分最高',
                 'Total mods': '模组总数',
                 'Alphabetical': '按名称排序',
+            },
+        },
+        /* ============== v1.0.15 实机补采（https://mod.io/g/drg/m，独立干净 Chromium） ==============
+         * 下面这一组规则全部来自实页 DOM（结构见 docs/evidence/modio-2026-12.md §10）：
+         * 结果计数、筛选条前缀、筛选面板折叠组与选项、卡片徽标与溢出计数、Add 菜单、页脚法务链接。
+         * 共同口径：只认**真实结构锚点**（引擎的 include 锚点只支持 summary / [aria-label] /
+         * h1-h4 / legend，span 标题用不了），词表只收站方受控文案，用户内容与同名自由标签保持原文。 */
+        {
+            /* 结果计数：实机 div.tw-w-full.tw-justify-end > div.tw-mr-auto.tw-whitespace-nowrap
+             *   > p.tw-text-md.tw-font-medium.tw-truncate   ->   "5,155 mods"
+             * 数字、千分位与 K/M/B 原样，只换计数词；没有数字前缀的同形节点不命中。
+             * 只装在列表页型（mods），正文里的 "5,155 mods" 不翻。 */
+            pages: ['mods'],
+            selector: 'div.tw-w-full.tw-justify-end p.tw-text-md.tw-font-medium.tw-truncate',
+            patterns: [[/^([\d,.]+[KMB]?)\s+mods?$/i, '$1 个模组']],
+        },
+        {
+            /* 筛选条标签：实机 div.mod-bg-input-hover > span.mod-text-p-xs.tw-text-nowrap，
+             * 节点里是「固定前缀 + 站点当前选中值」的**混态**文本（"Date live: Today" /
+             * "Sort: Recently added"；选中值被 select 的 option 规则翻过之后变成 "Sort: 最近添加"）。
+             * 因此用 rawPatterns（按原始文本、不归一化空白）**只替换前缀**，选中值逐字节保留；
+             * 不用全局 /^Sort: / 前缀正则 —— UGC 里以 "Sort:" 开头的正文一个字节都不能动。
+             * pages: 'all'：同一组件也出现在 /g/drg/r、/g/drg/c 与 /library（截图 My library 同族标签），
+             * 结构锚点本身已经把范围限死在筛选条这一层。 */
+            pages: 'all',
+            selector: 'div.mod-bg-input-hover > span.mod-text-p-xs.tw-text-nowrap',
+            rawPatterns: [
+                [/^Date live:\s*/, () => '上线时间：'],
+                [/^Sort:\s*/, () => '排序：'],
+                [/^My library:\s*/, () => '我的库：'],
+                [/^Platforms:\s*/, () => '平台：'],
+                [/^Type:\s*/, () => '类型：'],
+                [/^Verified:\s*/, () => '验证状态：'],
+                [/^Game [Vv]ersion:\s*/, () => '游戏版本：'],
+                [/^Tags?:\s*/, () => '标签：'],
+            ],
+        },
+        {
+            /* 筛选面板的折叠组标题：实机 div.mod-border-theme-1 > div
+             *   > button.tw-w-full.tw-text-left.tw-p-4 > div.tw-justify-between > span.tw-font-medium
+             * （同级还有折叠箭头 svg；标题在 span 里，引擎 include 锚点认不到 span，故用结构定域）。
+             * 实页三组标题的真实字面：Approval Category / Type / Game Version（首轮 diff 审查修正：
+             * 第一组不是 Verified —— Verified 是 Approval Category 组里的一个**选项值**）。 */
+            pages: ['mods', 'game', 'collection'],
+            selector: 'div.mod-border-theme-1 > div > button.tw-w-full.tw-text-left.tw-p-4 ' +
+                '> div.tw-justify-between > span.tw-font-medium',
+            dict: {
+                'Approval Category': '批准类别',
+                'Type': '类型',
+                'Game Version': '游戏版本',
+            },
+        },
+        {
+            /* 验证状态选项：实机组内 label.mod-input--text-size > input + span，
+             * 取值 Verified / Approved / Sandbox。 */
+            pages: ['mods', 'game', 'collection'],
+            selector: 'div.mod-border-theme-1 label.mod-input--text-size span',
+            dict: {
+                'Verified': '已验证',
+                'Approved': '已批准',
+                'Sandbox': '沙盒',
+            },
+        },
+        {
+            /* 类型选项：同组 label.mod-button-transition > input + span，
+             * 取值 Cosmetic / Audio / Framework / Gameplay / QoL / Visual / Tools。
+             * Game Version 组用的是同一层 label，但文本是版本号（1.39.0 …），不在词表里，原样保留。
+             * 社区自由标签（Truck / Car / 4x4 / Vehicle Tweak …）不在词表内，落在同名结构也不翻。 */
+            pages: ['mods', 'game', 'collection'],
+            selector: 'div.mod-border-theme-1 label.mod-button-transition span',
+            dict: {
+                'Cosmetic': '外观',
+                'Audio': '音频',
+                'Framework': '框架',
+                'Gameplay': '玩法',
+                'QoL': '体验优化',
+                'Visual': '视觉',
+                'Tools': '工具',
+            },
+        },
+        {
+            /* 卡片分类徽标：实机在 a[href*="/m/"] 卡片锚点内
+             *   <button class="… tw-rounded-full tw-bg-dark-1 …"><p class="tw-line-clamp-1
+             *     tw-text-ellipsis">…</p></button>
+             * 卡片默认整棵保护（标题/作者/描述/评论都可能是同名文本），这里用 allow 只放行
+             * 这一层真实徽标结构。词表只收站方受控的 Type 枚举（与上面类型选项同译）。
+             * 首轮 diff 审查修正：受控类型徽标**目前只在 DRG 取证**（其它社区的同形结构里可能是
+             * 该社区自己的自由分类），因此再用「列表页型 + DRG 落点前缀」双重限定：
+             * pages:['mods'] 且 a[href^="/g/drg/m/"]。其它社区（如 /g/snowrunner/m/…）的同结构
+             * 同名文本一律保持原文（test/modio.test.mjs 有 SnowRunner 反例）。 */
+            pages: ['mods'],
+            selector: 'a[href^="/g/drg/m/"] button.tw-rounded-full.tw-bg-dark-1 ' +
+                '> p.tw-line-clamp-1.tw-text-ellipsis',
+            allow: 'a[href^="/g/drg/m/"] button.tw-rounded-full.tw-bg-dark-1',
+            dict: {
+                'Cosmetic': '外观',
+                'Audio': '音频',
+                'Framework': '框架',
+                'Gameplay': '玩法',
+                'QoL': '体验优化',
+                'Visual': '视觉',
+                'Tools': '工具',
+            },
+        },
+        {
+            /* 卡片溢出计数：实机 a[href*="/m/"] 内 div.tw-min-h-5.tw-justify-between
+             *   > div.tw-relative.tw-hidden > span.tw-text-right.tw-text-nowrap  ->  "+ 3 more"
+             * 站点两种写法都出现（"+ 3 more" 与 "+3 more"），同一条正则覆盖，数字原样。
+             * 同样只 allow 这一个真实节点：卡片标题恰好写 "+ 3 more" 时不翻。 */
+            pages: 'all',
+            selector: 'a[href*="/m/"] div.tw-min-h-5.tw-justify-between ' +
+                '> div.tw-relative.tw-hidden > span.tw-text-right.tw-text-nowrap',
+            allow: 'a[href*="/m/"] div.tw-min-h-5.tw-justify-between ' +
+                '> div.tw-relative.tw-hidden > span.tw-text-right.tw-text-nowrap',
+            patterns: [[/^\+\s*(\d+)\s+more$/i, '还有 $1 个']],
+        },
+        {
+            /* 卡片统计的悬停浮层（登录态实点取证）：实机结构
+             *   div.tw-relative                                   ← 触发器（祖父）
+             *     > div.tw-fixed.tw-pointer-events-none           ← 定位层
+             *       > div.tw-rounded.tw-shadow-md.tw-font-normal  ← 真气泡（无 role、无 title）
+             * 气泡里是站方固定标签：Total downloads / Today’s downloads（弯撇号 U+2019）/
+             * Filesize / Last updated / Notifications。浮层可能挂在卡片锚点内，因此保留 allow
+             * 穿透 a[href*="/m/"] 的默认保护；但只放行这一个气泡结构，卡片标题/作者/描述/评论
+             * 与自由标签照旧不动。
+             * 主题色类（tw-bg-primary / tw-text-primary-text）**不进选择器**：换主题时不至于失配。
+             * 直撇号与弯撇号两种形态都登记（同一站点两种都出现过）。 */
+            pages: 'all',
+            selector: 'div.tw-relative > div.tw-fixed.tw-pointer-events-none ' +
+                '> div.tw-rounded.tw-shadow-md.tw-font-normal',
+            allow: 'div.tw-relative > div.tw-fixed.tw-pointer-events-none ' +
+                '> div.tw-rounded.tw-shadow-md.tw-font-normal',
+            dict: {
+                'Total downloads': '总下载量',
+                "Today's downloads": '今日下载量',
+                'Today\u2019s downloads': '今日下载量',
+                'Filesize': '文件大小',
+                'Last updated': '最后更新',
+                'Notifications': '通知',
+                /* 聊天入口按钮的悬停提示与统计气泡同一套结构，只是主题色类换成
+                 * tw-bg-primary-hover / tw-text-primary-hover-text；选择器不限定主题色，因此同一条规则覆盖。 */
+                'Chat': '聊天',
+            },
+        },
+        {
+            /* 聊天抽屉标题（登录态实点取证）：实机
+             *   div[role=menu] > div.mod-text-theme > div.tw-h-14.tw-flex.tw-justify-between
+             *     > h6.tw-font-bold.tw-text-h6   ->  "Chat"
+             * 只认这一条标题链：抽屉里的消息预览同样可能叫 Chat（站内其它 UGC 一样走
+             * .mod-content 渲染），不能按抽屉根整棵翻。h6 不在站点 ignore（只忽略 h1-h3），
+             * 因此本条不需要 allow。 */
+            pages: 'all',
+            selector: MODIO_CHAT_DRAWER + ' div.mod-text-theme > div.tw-h-14.tw-flex.tw-justify-between ' +
+                '> h6.tw-font-bold.tw-text-h6',
+            dict: { 'Chat': '聊天' },
+        },
+        {
+            /* 聊天抽屉空态：实机 div[role=menu] 内
+             *   div.mod-text-theme > div.mod-util-scrollbar.tw-overflow-y-auto.mod-input--text-size
+             *     > div.tw-px-4.tw-space-x-2.tw-text-xs > span   ->  "You do not have any messages"
+             * 只认这条链，不按部分类名或 role=menu 整棵翻。 */
+            pages: 'all',
+            selector: MODIO_CHAT_DRAWER + ' div.mod-text-theme > div.mod-util-scrollbar' +
+                '.tw-overflow-y-auto.mod-input--text-size > div.tw-px-4.tw-space-x-2.tw-text-xs > span',
+            dict: { 'You do not have any messages': '你没有任何消息' },
+        },
+        {
+            /* Add 菜单（登录态实点取证）：body 直属浮层
+             *   <div class="tw-fixed tw-flex tw-flex-col tw-text-left tw-bg-dark-1
+             *               mod-global--border-radius tw-shadow-lg tw-z-40">
+             *     <button class="mod-btn tw-text-white">Mod</button>          ← 三个按钮都没有 role
+             *     <button class="mod-btn tw-text-white">Guide</button>
+             *     <button class="mod-btn tw-text-white">Collection</button>
+             *   </div>
+             * 只改按钮里的文本节点：按钮元素、class、点击行为一个字节不动。
+             * 选择器钉浮层的完整类名组合，不用「含 dropdown / chat 之类的部分类名」宽泛写法。 */
+            pages: 'all',
+            selector: 'div.tw-fixed.tw-flex.tw-flex-col.tw-text-left.tw-bg-dark-1' +
+                '.mod-global--border-radius.tw-shadow-lg.tw-z-40 > button.mod-btn.tw-text-white',
+            dict: {
+                'Mod': '模组',
+                'Guide': '指南',
+                'Collection': '合集',
+            },
+        },
+        {
+            /* 公司 / 法务链接标签：**在左轨底部的导航抽屉里，不是页脚**（v1.0.15 宽屏实页复验：
+             * 1510x950 视口下 https://mod.io/g/drg/m 点左轨底部按钮弹出 role=menu 浮层，实取 DOM）：
+             *   div[role="menu"].tw-fixed.tw-bg-dark-3
+             *     > div.mod-util-scrollbar.mod-text-theme.tw-overflow-x-hidden
+             *       > ul.tw-w-full.tw-font-medium.tw-space-y-3
+             *         > li > p.tw-uppercase.tw-font-normal      ← 分组标题（DOM 文本 Company / Studios，CSS 大写）
+             *         > li > a.mod-button-transition            ← 链接标签（文本在内联 span 里）
+             * 实测链接落点：Add your game /g/add/、Terms /terms、Acceptable Use /aup、Privacy /privacy、
+             * Refund /refund、Monetization /monetization、Bug Bounty /bugbounty、Trademarks /trademarks、
+             * DMCA /report/dmca。Newsletter 只有截图、DOM 未取到独立节点，按同一容器的词表一并覆盖。
+             * 只取这条链上的 `p` 与 `a`（不是整个 menu）：抽屉里的其它区块/消息不在本规则内。
+             * 文本节点在内联 span 上也能命中 —— lookupScoped 走 `el.closest(selector)`，`a` 是祖先即算。
+             * 页脚规则保留（`footer` 元素 + `mod-footer` 类兜底），其它页型仍按页脚翻。
+             */
+            pages: 'all',
+            selector: 'footer, [class*="mod-footer"], ' +
+                'div[role="menu"].tw-fixed.tw-bg-dark-3 > div.mod-util-scrollbar.mod-text-theme' +
+                '.tw-overflow-x-hidden > ul.tw-w-full.tw-font-medium.tw-space-y-3 > li > p.tw-uppercase' +
+                '.tw-font-normal, ' +
+                'div[role="menu"].tw-fixed.tw-bg-dark-3 > div.mod-util-scrollbar.mod-text-theme' +
+                '.tw-overflow-x-hidden > ul.tw-w-full.tw-font-medium.tw-space-y-3 > li > a.mod-button-transition',
+            dict: {
+                'COMPANY': '公司',
+                'Company': '公司',
+                'STUDIOS': '工作室',
+                'Studios': '工作室',
+                'Newsletter': '订阅通讯',
+                'Add your game': '添加你的游戏',
+                'Terms': '条款',
+                'Acceptable Use': '可接受使用',
+                'Privacy': '隐私',
+                'Refund': '退款',
+                'Monetization': '变现',
+                'Bug Bounty': '漏洞赏金',
+                'Trademarks': '商标',
+                /* DMCA 是法务缩写，保持原文（与页脚断言一致），只登记落点，不进词表 */
             },
         },
         /* ---------------- docs.mod.io（Docusaurus 文档站） ----------------
@@ -3969,6 +4659,24 @@ function schedule() {
     }, CONFIG.DEBOUNCE);
 }
 
+/* allow 宿主命中：节点自身 closest(allow 并集) 或后代 querySelector(同一并集) 命中。
+ * 只用于「ignore 区里的动态节点到底要不要进 scanRoot」这一个判断；
+ * hardUgc、可编辑区与 SKIP_TAGS 在这里先行挡下，避免 allow 把 UGC 结构带进扫描。 */
+function allowHostHit(node) {
+    const sel = scopedAllowSelector();
+    if (!sel) return false;
+    if (siteHardUgcHit(node)) return false;
+    if (node.isContentEditable) return false;
+    if (CONFIG.SKIP_TAGS.indexOf(node.tagName) !== -1) return false;
+    try {
+        if (node.closest(sel)) return true;
+    } catch (e) { /* 选择器非法按未命中处理 */ }
+    try {
+        if (node.querySelector && node.querySelector(sel)) return true;
+    } catch (e) { /* 同上 */ }
+    return false;
+}
+
 /* Incremental translation for freshly parsed/inserted nodes.
  * This is what makes the first paint already Chinese: no DOMContentLoaded wait, no 80ms debounce.
  * Cost is proportional to the changed subtree; translation is idempotent, so React hydration
@@ -3977,7 +4685,15 @@ function translateSubtree(node) {
     if (!node) return;
     if (node.nodeType === 3) { translateTextNode(node); return; }
     if (node.nodeType !== 1) return;
-    if (isIgnored(node)) return;
+    /* 落在 ignore 区里的动态节点：只有自身/后代命中某条 scoped allow 时才继续扫描。
+     * 现状问题（mod.io 实页复现）：卡片锚点 a[href*="/m/"] 整棵忽略，hover 时才挂出的
+     * tooltip 浮层即使被规则 allow 指向，也在这里被整批挡掉，永远等不到扫描。
+     * 放宽只到「allow 宿主」这一层，保护口径全部保留：
+     *   · hardUgc 不可被 allow 穿透，仍然整棵挡下
+     *   · contenteditable 与 SKIP_TAGS（pre / code / kbd / textarea …）整棵挡下
+     *   · 真正写不写仍由 lookupScoped 的 rule.allow / rule.exclude / hardUgc 判定
+     * 不做全量 rescan，也不改站点 ignore 本身。 */
+    if (isIgnored(node) && !allowHostHit(node)) return;
     scanRoot(node);
     /* Whole body already scanned: the DOMContentLoaded fallback can skip the full pass. */
     try {
@@ -5669,6 +6385,123 @@ function nxFooterPremiumBlock(el) {
     return rest === '';
 }
 
+
+/* ---- Nexus Steam 联盟卡（v1.0.15，真实 DOM 2026-12）----
+ *   <section class="flex flex-col flex-wrap justify-between …">
+ *     <div class="flex flex-col gap-2 rounded-sm bg-surface-translucent-low backdrop-blur-xs">
+ *       <div class="flex items-center gap-2">
+ *         <a class="nxm-button nxm-button-secondary-filled-strong"
+ *            href="https://www.instant-gaming.com/en/9575-buy-helldivers-2-pc-game-steam-europe-and-us-and-canada/">
+ *           <span>Buy now</span></a>
+ *       </div>
+ *       <p>Affiliate link</p>
+ *     </div>
+ *   </section>
+ * 三项同时成立才隐藏整张卡（只标记这一块 DIV，节点不删，关闭即还原）：
+ *   ① 结构：DIV 带 bg-surface-translucent-low，祖先 section 同时带 flex-wrap 与 justify-between；
+ *   ② 落点：卡内有 a.nxm-button[href]，是 https + instant-gaming.com（或其子域）+
+ *      "/<语言>/<商品号>-buy-…" 商品页（实测 Helldivers 2 那条真实 URL 满足该形态）；
+ *   ③ 联盟标志：卡内文本含 Affiliate link / 联盟链接（中英双态，汉化开关任意状态都命中）。
+ * Vortex 卡（同一段的另一张卡）没有即时游戏落点，因此不隐藏；
+ * 账号菜单、下载选项、模组正文一律不动。 */
+const NX_STEAM_CARD_SELECTOR = 'section[class~="flex-wrap"] div[class~="bg-surface-translucent-low"]';
+/* 联盟标志是卡内**独立的** <p>Affiliate link</p>（汉化后为「联盟链接」）：
+ * 只认整段精确文本，避免卡里任意句子提到 affiliate 就被判成联盟卡。 */
+const NX_STEAM_AFFILIATE_LABELS = ['affiliate link', '联盟链接'];
+const NX_STEAM_PRODUCT_PATH = /^\/[a-z]{2}\/\d+-buy-/i;
+/* 实测组件类：rounded-sm + backdrop-blur-xs 是这张卡的固定组合，
+ * 与 bg-surface-translucent-low 一起才构成候选外壳。 */
+const NX_STEAM_CARD_CLASSES = ['bg-surface-translucent-low', 'rounded-sm', 'backdrop-blur-xs'];
+
+function nxSteamBuyHref(href) {
+    if (!href) return false;
+    let u = null;
+    try { u = new URL(href, location.href); } catch (e) { return false; }
+    if (u.protocol !== 'https:') return false;
+    /* 实测落点就是 www.instant-gaming.com 这一台主机；子域/近似域名（evil-instant-gaming.com、
+     * shop.instant-gaming.com 之类）一律不算官方落点。 */
+    if (String(u.hostname || '').toLowerCase() !== 'www.instant-gaming.com') return false;
+    return NX_STEAM_PRODUCT_PATH.test(u.pathname);
+}
+
+function nxSteamAffiliateCard(el) {
+    if (!el || el.tagName !== 'DIV' || !el.classList) return false;
+    for (const cls of NX_STEAM_CARD_CLASSES) {
+        if (!el.classList.contains(cls)) return false;
+    }
+    let section = null;
+    try { section = el.closest('section'); } catch (e) { return false; }
+    if (!section || !section.classList) return false;
+    if (!section.classList.contains('flex-wrap') || !section.classList.contains('justify-between')) return false;
+    let links = [];
+    try { links = el.querySelectorAll('a.nxm-button[href]'); } catch (e) { return false; }
+    let buy = false;
+    for (const a of links) {
+        if (nxSteamBuyHref(a.getAttribute('href'))) { buy = true; break; }
+    }
+    if (!buy) return false;
+    /* 联盟标志必须是卡内某个 <p> 的整段文本（精确匹配），不接受「文本里含这个词」。 */
+    let paragraphs = [];
+    try { paragraphs = el.querySelectorAll('p'); } catch (e) { return false; }
+    for (const p of paragraphs) {
+        if (NX_STEAM_AFFILIATE_LABELS.indexOf(nxCleanText(p).toLowerCase()) !== -1) return true;
+    }
+    return false;
+}
+
+/* ---- Nexus Premium 大图卡（v1.0.15，真实 DOM 2026-12）----
+ *   <section class="flex items-center justify-center">
+ *     <div class="w-full space-y-8 rounded-lg border border-premium-moderate bg-center p-6">
+ *       <div class="flex flex-col items-start gap-6">
+ *         <div class="flex flex-col gap-y-3">
+ *           <div class="flex flex-col gap-y-2">
+ *             <p class="text-body-xl text-translucent-moderate">Try Premium free to …</p>
+ *       … CTA: <a class="nxm-button …" href="https://users.nexusmods.com/account/billing/premium">
+ *                <span>Start free trial</span></a>
+ * 判定逐条：
+ *   ① 结构：DIV 带 border-premium-moderate，祖先 section 同时带 items-center 与 justify-center；
+ *   ② 落点：卡内有 a[href] 指向官方账单会员页（https + users.nexusmods.com + 精确 pathname），
+ *      且该 CTA 可见文案是 Start free trial / 开始免费试用；
+ *   ③ 文案：卡内含实测营销句（Try Premium free to… / Get fast downloads with premium，中英双态）。
+ * 旧窄条（div.bg-premium-weak）与页脚试用邀请块各有既有规则，互不替代；
+ * 试用取消/到期与功能性下载控件不在卡内，不被标记。 */
+const NX_PREMIUM_HERO_SELECTOR = 'section[class~="justify-center"] div[class~="border-premium-moderate"]';
+/* CTA 标签中英双态：英文原文 + 本站词库里的两种译法（browse 页 Start free trial → 免费试用，
+ * 实页部分位置已显示「开始免费试用」）。汉化开启后判定仍要成立。 */
+const NX_PREMIUM_HERO_LABELS = ['start free trial', '开始免费试用', '免费试用'];
+const NX_PREMIUM_HERO_TEXTS = [
+    'try premium free to',
+    'get fast downloads with premium',
+    'get fast downloads with',
+    '免费试用 premium',
+    '开通会员',
+];
+
+function nxPremiumHeroCard(el) {
+    if (!el || el.tagName !== 'DIV' || !el.classList) return false;
+    if (!el.classList.contains('border-premium-moderate')) return false;
+    let section = null;
+    try { section = el.closest('section'); } catch (e) { return false; }
+    if (!section || !section.classList) return false;
+    if (!section.classList.contains('items-center') || !section.classList.contains('justify-center')) return false;
+    let links = [];
+    try { links = el.querySelectorAll('a[href]'); } catch (e) { return false; }
+    let cta = false;
+    for (const a of links) {
+        if (!nxBillingPremiumHref(a.getAttribute('href'))) continue;
+        const label = nxCleanText(a).toLowerCase();
+        if (NX_PREMIUM_HERO_LABELS.indexOf(label) === -1) continue;
+        cta = true;
+        break;
+    }
+    if (!cta) return false;
+    const text = nxCleanText(el).toLowerCase();
+    for (const t of NX_PREMIUM_HERO_TEXTS) {
+        if (text.indexOf(t) !== -1) return true;
+    }
+    return false;
+}
+
 /* ---- Thunderstore ----
  * 取证：GTFO 社区页 /c/gtfo/
  *   · .ad-container[data-cid^="nimbus-v2-"] —— NitroPay 广告位（React 渲染，禁止删除）
@@ -5777,6 +6610,10 @@ const CLEANUP_RULES = {
         guarded: [
             { selector: NX_PREMIUM_SHELL_SELECTOR, require: nxPremiumPromoShell, why: 'premium-promo-shell' },
             { selector: NX_FOOTER_PREMIUM_SHELL_SELECTOR, require: nxFooterPremiumBlock, why: 'footer-premium-block' },
+            /* 两张实测营销卡：Steam 联盟卡（购买落点 + 联盟标志）与 Premium 大图卡（官方账单落点 + 试用文案）。
+             * 都走 guarded：CSS 只隐藏打上标记的节点，判定不通过的候选一个字节都不动。 */
+            { selector: NX_STEAM_CARD_SELECTOR, require: nxSteamAffiliateCard, why: 'steam-affiliate-card' },
+            { selector: NX_PREMIUM_HERO_SELECTOR, require: nxPremiumHeroCard, why: 'premium-hero-card' },
         ],
         banners: [],
     },

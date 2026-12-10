@@ -800,6 +800,24 @@ function schedule() {
     }, CONFIG.DEBOUNCE);
 }
 
+/* allow 宿主命中：节点自身 closest(allow 并集) 或后代 querySelector(同一并集) 命中。
+ * 只用于「ignore 区里的动态节点到底要不要进 scanRoot」这一个判断；
+ * hardUgc、可编辑区与 SKIP_TAGS 在这里先行挡下，避免 allow 把 UGC 结构带进扫描。 */
+function allowHostHit(node) {
+    const sel = scopedAllowSelector();
+    if (!sel) return false;
+    if (siteHardUgcHit(node)) return false;
+    if (node.isContentEditable) return false;
+    if (CONFIG.SKIP_TAGS.indexOf(node.tagName) !== -1) return false;
+    try {
+        if (node.closest(sel)) return true;
+    } catch (e) { /* 选择器非法按未命中处理 */ }
+    try {
+        if (node.querySelector && node.querySelector(sel)) return true;
+    } catch (e) { /* 同上 */ }
+    return false;
+}
+
 /* Incremental translation for freshly parsed/inserted nodes.
  * This is what makes the first paint already Chinese: no DOMContentLoaded wait, no 80ms debounce.
  * Cost is proportional to the changed subtree; translation is idempotent, so React hydration
@@ -808,7 +826,15 @@ function translateSubtree(node) {
     if (!node) return;
     if (node.nodeType === 3) { translateTextNode(node); return; }
     if (node.nodeType !== 1) return;
-    if (isIgnored(node)) return;
+    /* 落在 ignore 区里的动态节点：只有自身/后代命中某条 scoped allow 时才继续扫描。
+     * 现状问题（mod.io 实页复现）：卡片锚点 a[href*="/m/"] 整棵忽略，hover 时才挂出的
+     * tooltip 浮层即使被规则 allow 指向，也在这里被整批挡掉，永远等不到扫描。
+     * 放宽只到「allow 宿主」这一层，保护口径全部保留：
+     *   · hardUgc 不可被 allow 穿透，仍然整棵挡下
+     *   · contenteditable 与 SKIP_TAGS（pre / code / kbd / textarea …）整棵挡下
+     *   · 真正写不写仍由 lookupScoped 的 rule.allow / rule.exclude / hardUgc 判定
+     * 不做全量 rescan，也不改站点 ignore 本身。 */
+    if (isIgnored(node) && !allowHostHit(node)) return;
     scanRoot(node);
     /* Whole body already scanned: the DOMContentLoaded fallback can skip the full pass. */
     try {

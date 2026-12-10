@@ -40,9 +40,13 @@
   · mod.io 游戏内模组列表页 `/g/<game>/m`（v1.0.13 落到 `global` 页型、整页英文）：新增 `mods` 页型（`alias` 到 `game`，带 slug 的详情页仍判 `mod`），把该页型加进 `select option` 的筛选枚举规则并补 `Today` / `Most subscribers` / `Highest rated`；顶栏 `Browse games` / `My library` / `My content`（按 `/g` `/library` `/content` 落点定域）、平台折叠按钮读屏标签 `N 个更多平台`（保留数字）、区块标题 `Trending / Recently added / Top rated / Most popular / Last updated`（`a[href*="/m?"] h6`，模组卡片的 `/m/<slug>` 仍整棵 UGC 保护）、移动菜单触发按钮 `title`（按稳定结构 `a.mod-button-transition.tw-size-7[href="#"]` 定域）。
   · Thunderstore：被依赖项列表 `/c/<社区>/p/<作者>/<包>/dependants/` 纳入同一套「裸路径进入、没有显式 `section` 时默认 All」的范围；手选状态**按包独立**记忆，作用域口径与社区主页 / 作者列表一致（显式 `section` 含空值与重复项、其他查询值、hash 一律原样保留）。
   · **已知边界**：`alt` 不在引擎属性白名单，`User avatar` / 通知齿轮的 `alt` 仍是原文（只影响读屏）；本轮不扩 `alt` 通道，避免把 UGC 图片的替代文本一起卷入。Nexus 主站匿名 403 仍在，上述结论来自真实页面 DOM 回放与实机取样，不宣称全站 live 覆盖。
+- **本轮用户可见范围（v1.0.15）**：下面只界定这一轮改动触及的界面范围，不在此预写用例结果与发布状态：
+  · **Nexus Mods**：游戏页（页头 Mods / Collections / Media 三标签与相邻计数、Premium 大图与顶部促销窄条里的官方试用 CTA）、内容偏好（content preferences）设置区、浏览页布局，以及旧版模组详情页与评论区里的站方界面文案；模组名、作者、描述正文与评论正文仍按 UGC 原样保留。
+  · **mod.io**：动态提示（悬浮/focus 才挂载的 tooltip 与读屏标签）、添加与导航入口，以及受控筛选枚举（`select option` 作用域里的上线时间与排序）；社区自由标签、卡片标题与文档/法律正文不变。
+  · **广告净化（可逆）**：Nexus 的三处会员推广——顶部促销窄条（`div.bg-premium-weak`，须内含指向官方会员落点的 `a.nxm-button`）、页面内 Premium 大横幅（`div.border-premium-moderate`）与页脚「支持 NEXUS MODS」的 Premium 试用邀请——以及 Steam 联盟卡（instant-gaming 商品落点 + `Affiliate link` 标识）都登记为净化目标，关闭开关即逐条还原；账号管理、到期/取消与真实下载入口不动；Nexus 页面上的 Vortex 介绍属于站方功能说明，留在页面上。
 - 覆盖：`thunderstore.io`；Nexus Mods 根域及 `www`、`users`、`forums`、`help`、`wiki`、`api-docs`、`next` 一方子域路由；`mod.io` 与 `docs.mod.io`
 - 产物：单文件 `dist/mods-zh.user.js`，无外部依赖、无网络请求；GM 接口只用 `GM_getValue/GM_setValue/GM_registerMenuCommand/GM_unregisterMenuCommand/GM_openInTab/unsafeWindow`（`unsafeWindow` 仅用于检测兼容读写页面标记）
-- 当前版本：`v1.0.14`
+- 当前版本：`v1.0.15`
 
 ## 安装
 
@@ -97,7 +101,7 @@
 - **广告净化：已开启 / 已关闭**（v1.0.8 新增）—— 只隐藏已取证的广告与营销条（Nexus 旧文件页 `.ads-holder` / `#billboard_*` / `#mpu_bottom` / `#nonPremiumBanner` / `#freeTrialBanner` / `#adBlockingBanner` 与新前端促销文本容器，Thunderstore 的 `.ad-container[data-cid^="nimbus-v2-"]` 与悬浮视频广告位，v1.0.9 新增站方推广条 `.community-promo`；Nexus v1.0.9 新增新前端会员促销外壳：`div.bg-premium-weak` 只是候选，必须内含指向官方会员/注册落点的 `a.nxm-button` 才隐藏，判定不通过的同底色容器一律不动；mod.io v1.0.12 新增官网页尾独立 CTA 推广块：`div.mod-homepage-width.tw-text-center` 只是候选，必须同时满足「MAIN 直接子 + `p.mod-h2` + `p.mod-text-p-h6` + 按钮」的结构、「Want to know more about what we can do for your game or a demo?」的文案与「块内 `Chat to our team` → 站内 `/contact`」的落点，首屏 hero、导航/页脚 Contact、Cookie 选择与游戏卡都不动）。实现方式是注入一张自有样式表 + 给命中的节点打标记属性，**不删除任何 React 节点**，关闭时样式表移除、属性逐条还原。默认开启
 - **检测兼容：已开启 / 已关闭**（v1.0.8，旧 Nexus 上默认开启）—— 沿站点自己的广告拦截检测函数（动态命名，按源码形态识别：`window.blockingAds` 赋值 + `Cookies.get('ab')` + `Cookies.set('ab')`）做可逆包装：检测参数固定为 **false** 后调用原函数，保留它自己的 expiry 与 `NexusConsent` 门禁，因此写入的是 `ab=0|<exp>` 而不是 `1|<exp>`。关闭后函数与 `areAdsBlocked` 恢复原实现，已写过的 cookie 状态与已渲染档位需要刷新（状态会提示 `needsReload`）。**不碰**随机 probe（`/api/scripts/adsservice.js` 的 `window.<token> = true` 只代表脚本已执行，不改写）、`adShieldActive`（AdShield 灰度总开关）与新前端 React context 的 `adsBlockedByUser`；**不 mock/替换 Cookies、fetch、XHR、定时器，不伪造 Premium，不改 `download-url` 或 DOM 上的 `download-speed`**。拿不到页面主 realm（`unsafeWindow`）或本页没有该检测脚本时，菜单如实显示「不可用 / 等待检测脚本」，不会假装成功
 - **重新扫描当前页面** —— 站点改版后手动补扫
-- **版本 v1.0.13（站点名）** —— 显示当前站点、页型、词条数、替换计数与两个新开关的状态
+- **版本号（站点名）** —— 显示当前站点、页型、词条数、替换计数与两个新开关的状态（版本号随 `package.json` 走，不写死在菜单文案里）
 测试：`npm run verify` 共 204 项（最小 DOM 24 + jsdom 78 + mod.io 20 + 固定枚举 10 + 多游戏 8 + 默认分区 All 29 + 手选偏好 15 + 广告净化/检测兼容 20），另有 8 份取证快照覆盖率全部 100%（`docs/evidence/modio.txt` 85 行）。历史：v1.0.8 115 项、v1.0.9 137 项、v1.0.10 168 项、v1.0.11 174 项、v1.0.12 196 项、v1.0.13 204 项。
 
 关于「下载档位」的边界：一组同账号、同文件（74231）、同入口的 200 对照显示，`ab` 不存在时服务端渲染 `download-speed="reduced"`，`ab=0|<exp>` 时为 `standard`；随后 3 次对照均返回 HTTP 403（风控/限流），因此这只是**一组观测**，不等于稳定可复现。另有一点必须说清：两种状态下 `download-url` 都是站点自己输出的 `#ERROR-download-location-not-found` 占位符，本次观察到的可用 CDN 下载由既有第三方扩展发起，**真实大流量速度对照仍未完成**（唯一一次 Range 样本 1024 B / 612 ms / HTTP 206，不能代表任何档位）。本脚本不改 `download-url`、不改 DOM 档位伪装成功，也不承诺任何实际网速。

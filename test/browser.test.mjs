@@ -2977,6 +2977,475 @@ await test('合集卡片徽章穿过合集链接 ignore 定域翻译，卡片标
     dom.window.close();
 });
 
+/* ================= v1.0.15：内容偏好面板 / 游戏页区块 / 列表控件 / 旧详情页评论区 =================
+ * 真实 DOM 来源见 docs/evidence/nexus-chrome-2026-12.md 第 7~12 节；
+ * 夹具里保留实机类名与结构，站内用户内容写成明显的 UGC 句子用于反例。 */
+
+const NX_CONTENT_PREFS_HTML = `<!DOCTYPE html><html><body>
+  <button id="headlessui-popover-button-7" class="nxm-button nxm-button-secondary" aria-haspopup="dialog">
+    <span id="prefs-trigger">Content preferences</span></button>
+  <div id="headlessui-popover-panel-9" class="z-dropdown scrollbar overflow-y-auto">
+    <h2 id="prefs-title">Content preferences</h2>
+    <p class="text-body-sm text-neutral-subdued" id="prefs-everywhere">These preferences apply everywhere.</p>
+    <a class="nxm-link" id="prefs-link" href="/settings/content-blocking">Manage blocked content</a>
+    <p class="text-body-md text-neutral-moderate" id="prefs-adult">Adult content</p>
+    <p class="text-body-sm text-neutral-subdued" id="prefs-blur-reveal">Blurred content can be revealed on click</p>
+    <p class="text-body-md text-neutral-moderate" id="prefs-hide">Hide adult content</p>
+    <p class="text-body-md text-neutral-moderate" id="prefs-show-blur">Show adult content with blur</p>
+    <p class="text-body-md text-neutral-moderate" id="prefs-show">Show adult content</p>
+    <p class="text-body-sm text-neutral-subdued" id="prefs-types">Specify what type(s) of adult content you'd like to see</p>
+    <p class="text-body-md text-neutral-moderate" id="type-extreme">Extreme violence</p>
+    <p class="text-body-md text-neutral-moderate" id="type-sexualised">Sexualised</p>
+    <p class="text-body-md text-neutral-moderate" id="type-swearing">Swearing/Profanity</p>
+    <p class="text-body-md text-neutral-moderate" id="type-porn">Pornographic</p>
+    <p class="text-body-md text-neutral-moderate" id="type-suicide">Suicide</p>
+    <p class="text-body-md text-neutral-moderate" id="type-selfharm">Self-harm</p>
+    <p class="text-body-md text-neutral-moderate" id="type-depression">Depression</p>
+    <p class="text-body-md text-neutral-moderate" id="type-body">Body stigma</p>
+    <p class="text-body-md text-neutral-moderate" id="type-eating">Eating disorder</p>
+    <p class="text-body-md text-neutral-moderate" id="type-substances">Harmful substances</p>
+    <p class="text-body-md text-neutral-moderate" id="prefs-ai">AI usage</p>
+    <p class="text-body-sm text-neutral-subdued" id="prefs-ai-types">Specify what type(s) of AI-related content you'd like to see</p>
+    <p class="text-body-md text-neutral-moderate" id="ai-gen">AI-Generated Content</p>
+    <p class="text-body-sm text-neutral-subdued" id="ai-gen-desc">AI produced the majority of the code, or the UI, or the voices, the dialogue, the translations, music or other assets.</p>
+    <p class="text-body-md text-neutral-moderate" id="ai-assisted">AI Assisted</p>
+    <p class="text-body-sm text-neutral-subdued" id="ai-assisted-desc">Developer-led code, content, or mod assets, with limited AI involvement, AI texture upscaling, AI audio upscaling/cleaning, AI concept art not in final mod content.</p>
+    <p class="text-body-md text-neutral-moderate" id="ai-media">AI Media</p>
+    <p class="text-body-sm text-neutral-subdued" id="ai-media-desc">AI promotional art, thumbnails, videos, mod page descriptions or media outside of the mod content in-game.</p>
+  </div>
+  <p id="body-ai">AI usage</p>
+  <p id="body-extreme">Extreme violence</p>
+  <div class="mod-description" id="ugc-prefs">Content preferences and AI usage are described by the author here.</div>
+</body></html>`;
+
+await test('Nexus 内容偏好面板：成人内容/AI 段整句中文化，面板外同形句子与 UGC 不动，官方链接 href 不变', async () => {
+    const dom = boot(NX_CONTENT_PREFS_HTML, 'https://www.nexusmods.com/games/skyrimspecialedition/mods/');
+    const d = dom.window.document;
+    await wait(120);
+    const T = id => d.getElementById(id).textContent;
+    assert.strictEqual(T('prefs-title'), '内容偏好', 'Content preferences 未翻译');
+    assert.strictEqual(T('prefs-everywhere'), '这些偏好适用于全站。', 'These preferences apply everywhere. 未翻译');
+    assert.strictEqual(T('prefs-adult'), '成人内容', 'Adult content 未翻译');
+    assert.strictEqual(T('prefs-blur-reveal'), '模糊内容可点击后显示', '模糊说明未翻译');
+    assert.strictEqual(T('prefs-hide'), '隐藏成人内容', 'Hide adult content 未翻译');
+    assert.strictEqual(T('prefs-show-blur'), '显示成人内容（模糊）', 'Show adult content with blur 未翻译');
+    assert.strictEqual(T('prefs-show'), '显示成人内容', 'Show adult content 未翻译');
+    assert.strictEqual(T('prefs-types'), '指定你想看到的成人内容类型', '成人内容类型说明未翻译');
+    for (const [id, zh] of [['type-extreme', '极端暴力'], ['type-sexualised', '性化内容'],
+        ['type-swearing', '脏话 / 粗俗用语'], ['type-porn', '色情内容'], ['type-suicide', '自杀'],
+        ['type-selfharm', '自残'], ['type-depression', '抑郁'], ['type-body', '身材歧视'],
+        ['type-eating', '饮食失调'], ['type-substances', '有害物质']]) {
+        assert.strictEqual(T(id), zh, id + ' 未翻译');
+    }
+    assert.strictEqual(T('prefs-ai'), 'AI 使用', 'AI usage 未翻译');
+    assert.strictEqual(T('prefs-ai-types'), '指定你想看到的 AI 相关内容类型', 'AI 类型说明未翻译');
+    assert.strictEqual(T('ai-gen'), 'AI 生成内容', 'AI-Generated Content 未翻译');
+    assert.ok(T('ai-gen-desc').startsWith('AI 生成了大部分代码'), 'AI 生成说明未翻译：' + T('ai-gen-desc'));
+    assert.strictEqual(T('ai-assisted'), 'AI 辅助', 'AI Assisted 未翻译');
+    assert.ok(T('ai-assisted-desc').indexOf('AI 参与有限') !== -1, 'AI 辅助说明未翻译');
+    assert.strictEqual(T('ai-media'), 'AI 媒体', 'AI Media 未翻译');
+    assert.ok(T('ai-media-desc').indexOf('模组内容之外的 AI 宣传图') !== -1, 'AI 媒体说明未翻译');
+    assert.strictEqual(d.getElementById('prefs-link').getAttribute('href'), '/settings/content-blocking',
+        '官方内容屏蔽链接 href 被改动');
+    /* 负例：不在面板里（没有官方 /settings/content-blocking 落点）的同名句子保持原文 */
+    assert.strictEqual(T('body-ai'), 'AI usage', '面板外的 AI usage 不得翻译');
+    assert.strictEqual(T('body-extreme'), 'Extreme violence', '面板外的 Extreme violence 不得翻译');
+    assert.strictEqual(T('ugc-prefs'), 'Content preferences and AI usage are described by the author here.',
+        '描述正文不得翻译');
+    dom.window.close();
+});
+
+const NX_GAME_ROWS_HTML = `<!DOCTYPE html><html><body>
+  <section class="flex flex-col gap-4"><div class="flex items-center justify-between">
+    <h2 id="row-mods">Mods<span id="row-mods-count">18,392</span></h2>
+    <a class="nxm-link nxm-link-variant-secondary" id="row-mods-link" href="/games/helldivers2/mods">View all</a>
+  </div></section>
+  <section class="flex flex-col gap-4"><div class="flex items-center justify-between">
+    <h2 id="row-collections">Collections<span id="row-collections-count">412</span></h2>
+    <a class="nxm-link nxm-link-variant-secondary" id="row-collections-link" href="/games/helldivers2/collections">View all</a>
+  </div></section>
+  <section class="flex flex-col gap-4"><div class="flex items-center justify-between">
+    <h2 id="row-media">Media<span id="row-media-count">5,001</span></h2>
+    <a class="nxm-link nxm-link-variant-secondary" id="row-media-link" href="/games/helldivers2/media">View all</a>
+  </div></section>
+  <div class="flex items-center justify-between" id="plain-row">
+    <a class="nxm-link" id="plain-link" href="/games/helldivers2/mods">View all</a></div>
+  <div role="group" id="time-group">
+    <button id="time-24">24 Hours</button><button id="time-7">7 Days</button>
+    <button id="time-14">14 Days</button><button id="time-28">28 Days</button><button id="time-1y">1 Year</button>
+  </div>
+  <div id="new-mod-notice" class="new-mod-author">
+    <span id="notice-text">Showing max 1 new mod per author.</span>
+    <a id="notice-show-all" href="#">Show all</a>
+  </div>
+  <div id="author-more" class="author-row">+3 mods from this author</div>
+  <div class="mod-description" id="ugc-game">24 Hours and 7 Days are mentioned by the author.</div>
+</body></html>`;
+
+await test('Nexus 游戏页区块：Mods/Collections/Media 与相邻计数、View all 定域翻译，时间范围与作者行中文化，UGC 不动', async () => {
+    const dom = boot(NX_GAME_ROWS_HTML, 'https://www.nexusmods.com/games/helldivers2');
+    const d = dom.window.document;
+    await wait(120);
+    const T = id => d.getElementById(id).textContent;
+    assert.strictEqual(T('row-mods'), '模组18,392', 'Mods 区块行未翻译或计数被改：' + T('row-mods'));
+    assert.strictEqual(T('row-collections'), '合集412', 'Collections 区块行未翻译');
+    assert.strictEqual(T('row-media'), '媒体5,001', 'Media 区块行未翻译');
+    for (const id of ['row-mods-link', 'row-collections-link', 'row-media-link']) {
+        assert.strictEqual(T(id), '查看全部', id + ' 的 View all 未翻译');
+    }
+    assert.strictEqual(d.getElementById('row-mods-link').getAttribute('href'), '/games/helldivers2/mods',
+        'View all 链接 href 不得改动');
+    /* 负例：不在 section 区块行里的同形链接仍被 /games/ 链接保护拦住（无 allow） */
+    assert.strictEqual(T('plain-link'), 'View all', '区块行外的 View all 链接不得翻译');
+    assert.strictEqual(T('time-24'), '24 小时', '24 Hours 未翻译');
+    assert.strictEqual(T('time-7'), '7 天', '7 Days 未翻译');
+    assert.strictEqual(T('time-14'), '14 天', '14 Days 未翻译');
+    assert.strictEqual(T('time-28'), '28 天', '28 Days 未翻译');
+    assert.strictEqual(T('time-1y'), '1 年', '1 Year 未翻译');
+    assert.strictEqual(T('notice-text'), '每位作者最多显示 1 个新模组。', '作者上限提示未翻译');
+    assert.strictEqual(T('notice-show-all'), '全部显示', 'Show all 未翻译');
+    assert.strictEqual(T('author-more'), '该作者另有 3 个模组', '+N mods from this author 未翻译');
+    assert.strictEqual(T('ugc-game'), '24 Hours and 7 Days are mentioned by the author.', '描述正文不得翻译');
+    dom.window.close();
+});
+
+const NX_LISTBOX_HTML = `<!DOCTYPE html><html><body>
+  <button id="headlessui-listbox-button-4" class="nxm-button" aria-label="Display">Display</button>
+  <div role="listbox" class="z-dropdown" id="display-listbox">
+    <span class="line-clamp-2 grow" id="opt-standard">Standard</span>
+    <span class="line-clamp-2 grow" id="opt-compact">Compact</span>
+    <span class="line-clamp-2 grow" id="opt-list">List</span>
+    <span class="line-clamp-2 grow" id="opt-last-updated">Last Updated</span>
+    <span id="prefs-lead">Customise your </span><a class="nxm-link nxm-link-variant-secondary nxm-link-info"
+      id="prefs-inline-link" href="/settings/preferences">preference</a>
+  </div>
+  <div id="_r_9_"><div class="z-tooltip" role="tooltip"><span id="download-tip">Total number of downloads, updates every 15 minutes.</span></div></div>
+  <div class="mod-description" id="ugc-browse">Standard and Compact are words in the description.</div>
+</body></html>`;
+
+await test('Nexus 列表控件：Standard/Compact/List 与 Last Updated 中文化，拆节点偏好链接保留 a 与 href，下载提示句翻译', async () => {
+    const dom = boot(NX_LISTBOX_HTML, 'https://www.nexusmods.com/games/skyrimspecialedition/mods/');
+    const d = dom.window.document;
+    await wait(120);
+    const T = id => d.getElementById(id).textContent;
+    assert.strictEqual(T('opt-standard'), '标准', 'Standard 未翻译');
+    assert.strictEqual(T('opt-compact'), '紧凑', 'Compact 未翻译');
+    assert.strictEqual(T('opt-list'), '列表', 'List 未翻译');
+    assert.strictEqual(T('opt-last-updated'), '最后更新', 'Last Updated 在 listbox 里未翻译');
+    assert.strictEqual(T('prefs-lead'), '自定义你的', 'Customise your 拆节点未翻译');
+    assert.strictEqual(T('prefs-inline-link'), '偏好', 'preference 拆节点未翻译');
+    assert.strictEqual(d.getElementById('prefs-inline-link').getAttribute('href'), '/settings/preferences',
+        '偏好链接 href 被改动');
+    assert.strictEqual(d.getElementById('prefs-inline-link').tagName, 'A', '偏好链接元素被替换');
+    assert.strictEqual(T('download-tip'), '下载总次数，每 15 分钟更新一次。', '下载提示未翻译');
+    assert.strictEqual(T('ugc-browse'), 'Standard and Compact are words in the description.', '描述正文不得翻译');
+    dom.window.close();
+});
+
+const NX_OLD_DETAIL_HTML = `<!DOCTYPE html><html><body>
+  <header aria-label="Header"><nav><a href="/search" id="old-search">Search</a><a href="/upload" id="old-upload">Upload</a></nav></header>
+  <ol aria-label="Breadcrumb navigation" id="old-crumb"><li><a id="old-crumb-mods" href="/helldivers2/mods">Mods</a></li>
+    <li><a id="old-crumb-ui" href="/helldivers2/mods?cat=14">User Interface</a></li></ol>
+  <div id="action-media"><div class="drop-down"><button class="btn"><span class="flex-label" id="lbl-add-media">Add media</span></button></div></div>
+  <ul class="modactions"><li><a class="toggle-track-mod" href="/"><span class="flex-label" id="lbl-track">Track</span></a></li>
+    <li><a class="btn" href="/"><span class="flex-label" id="lbl-manual">Manual</span></a></li></ul>
+  <div class="sideitems side-tags"><div class="sideitem"><a class="popup-btn-ajax" href="#"><span id="lbl-tag-this-mod">Tag this mod</span></a></div></div>
+  <ul class="modtabs">
+    <li class="mod-page-tab-description"><a href="?tab=description"><span class="tab-label" id="tab-description">Description</span></a></li>
+    <li class="mod-page-tab-files"><a href="?tab=files"><span class="tab-label" id="tab-files">Files</span></a><span class="tab-count" id="tab-files-count">128</span></li>
+    <li class="mod-page-tab-images"><a href="?tab=images"><span class="tab-label" id="tab-images">Images</span></a><span class="tab-count" id="tab-images-count">54</span></li>
+    <li class="mod-page-tab-videos"><a href="?tab=videos"><span class="tab-label" id="tab-videos">Videos</span></a></li>
+    <li class="mod-page-tab-posts"><a href="?tab=posts"><span class="tab-label" id="tab-posts">Posts</span></a><span class="tab-count" id="tab-posts-count">53</span></li>
+    <li class="mod-page-tab-bugs"><a href="?tab=bugs"><span class="tab-label" id="tab-bugs">Bugs</span></a></li>
+    <li class="mod-page-tab-logs"><a href="?tab=logs"><span class="tab-label" id="tab-logs">Logs</span></a></li>
+    <li class="mod-page-tab-stats"><a href="?tab=stats"><span class="tab-label" id="tab-stats">Stats</span></a></li>
+  </ul>
+  <button class="rj-vortex-button" id="rj-vortex-button">Learn more</button>
+  <a class="rj-link" id="old-report-abuse" href="#">Report Abuse</a>
+  <div id="comment-container-wrapper">
+    <div class="comment-search"><input id="comment_search" class="form-field" placeholder="Search comments..."></div>
+  </div>
+  <div id="comment-container">
+    <h2 id="comment-count">13 comments</h2>
+    <div class="comment-nav"><div class="pagination"><span class="navlabel" id="comment-navlabel">Pages</span><a href="#" id="comment-page-2">2</a></div></div>
+    <a id="add-comment" href="#"><span class="flex-label" id="lbl-add-comment">Add comment</span></a>
+    <div class="comment-head"><div class="comment-details"><ul class="clearfix">
+      <li><span class="status-supporter" id="comment-supporter">supporter</span></li>
+      <li><span class="status-user" id="comment-member">member</span></li>
+      <li id="comment-kudos">12 kudos</li></ul></div>
+      <div class="comment-content" id="user-comment-body">Report this? Reply here. supporter 12 kudos — author text stays.</div>
+      <ul class="actions"><li><a class="popup-btn-ajax" href="#" id="comment-report"><span class="flex-label" id="lbl-comment-report">Report</span></a></li>
+        <li><a id="button-reply-to-5" href="#"><span class="flex-label" id="lbl-comment-reply">Reply</span></a></li></ul></div>
+    <div id="add-comment-form-0" class="comment-reply"><div>
+      <h3 id="editor-title">Add a new comment</h3>
+      <div class="wysibb-toolbar">
+        <div class="wysibb-toolbar-btn wbb-select wbb-fontsize"><span class="val" id="editor-fontsize">12</span></div>
+        <div class="wysibb-toolbar-btn wbb-select wbb-fontfamily"><span class="val" id="editor-fontfamily">Verdana</span></div>
+      </div>
+      <div class="choice-list"><label><span class="check-label" id="editor-emoticons">Use emoticons</span></label></div>
+      <div class="wysibb-text-editor" id="editor-body" contenteditable="true">Draft comment text with Report and Reply words.</div>
+      <ul class="actions">
+        <li><a class="submit-comment" href="#" id="editor-submit"><span id="lbl-editor-submit">Submit</span></a></li>
+        <li><a class="btn" href="#" id="editor-cancel"><span id="lbl-editor-cancel">Cancel</span></a></li>
+      </ul>
+    </div></div>
+  </div>
+  <div class="modal" id="report-modal">
+    <h3 id="report-title">Report a mod</h3>
+    <li id="report-1">I'm having problems using this mod</li>
+    <li id="report-2">The mod does not work as expected.</li>
+    <li id="report-3">I don't like this content</li>
+    <li id="report-4">The mod features content that I disagree with.</li>
+    <li id="report-5">I believe this mod is breaking the rules</li>
+    <li id="report-6">This mod doesn't comply with the community guidelines.</li>
+    <p id="report-guide">Read our <a id="report-guide-link" href="https://help.nexusmods.com/">Reporting Guidelines</a> to learn more about our rules.</p>
+    <button id="report-next">Next</button>
+  </div>
+  <div class="mod-description" id="ugc-old-detail">Track and Manual are words in the author description; Add media too.</div>
+</body></html>`;
+
+await test('Nexus 旧详情页：动作/标签页/面包屑/评论固定 UI/WysiBB 编辑器/举报弹窗逐项中文化，正文与快捷键不动', async () => {
+    const dom = boot(NX_OLD_DETAIL_HTML, 'https://www.nexusmods.com/helldivers2/mods/10652?tab=posts');
+    const d = dom.window.document;
+    await wait(120);
+    const T = id => d.getElementById(id).textContent;
+    assert.strictEqual(T('old-search'), '搜索', '旧页导航 Search 未翻译');
+    assert.strictEqual(T('old-upload'), '上传', '旧页导航 Upload 未翻译');
+    assert.strictEqual(T('old-crumb-mods'), '模组', '面包屑 Mods 未翻译');
+    assert.strictEqual(T('old-crumb-ui'), '用户界面', '面包屑 User Interface 未翻译');
+    assert.strictEqual(T('lbl-add-media'), '添加媒体', 'Add media 未翻译');
+    assert.strictEqual(T('lbl-track'), '追踪', 'Track 未翻译');
+    assert.strictEqual(T('lbl-manual'), '手动', 'Manual 未翻译');
+    assert.strictEqual(T('lbl-tag-this-mod'), '为此模组添加标签', 'Tag this mod 未翻译');
+    for (const [id, zh] of [['tab-description', '描述'], ['tab-files', '文件'], ['tab-images', '图片'],
+        ['tab-videos', '视频'], ['tab-posts', '帖子'], ['tab-bugs', '缺陷'], ['tab-logs', '日志'],
+        ['tab-stats', '统计']]) {
+        assert.strictEqual(T(id), zh, id + ' 未翻译');
+    }
+    assert.strictEqual(T('tab-files-count'), '128', '标签页计数不得翻译');
+    assert.strictEqual(T('tab-posts-count'), '53', '标签页计数不得翻译');
+    assert.strictEqual(T('rj-vortex-button'), '了解更多', '旧 Vortex 按钮 Learn more 未翻译');
+    assert.strictEqual(T('old-report-abuse'), '举报滥用', 'Report Abuse 未翻译');
+    assert.strictEqual(d.getElementById('comment_search').getAttribute('placeholder'), '搜索评论…',
+        'Search comments... 占位符未翻译');
+    assert.strictEqual(T('comment-count'), '13 条评论', '评论区主标题未翻译');
+    assert.strictEqual(T('comment-navlabel'), '页数', 'Pages 未翻译');
+    assert.strictEqual(T('lbl-add-comment'), '添加评论', 'Add comment 未翻译');
+    assert.strictEqual(T('comment-supporter'), '支持者', 'supporter 徽章未翻译');
+    assert.strictEqual(T('comment-member'), '成员', 'member 徽章未翻译');
+    assert.strictEqual(T('comment-kudos'), '12 赞许', 'N kudos 未翻译');
+    assert.strictEqual(T('lbl-comment-report'), '举报', '评论 Report 未翻译');
+    assert.strictEqual(T('lbl-comment-reply'), '回复', '评论 Reply 未翻译');
+    assert.strictEqual(T('user-comment-body'), 'Report this? Reply here. supporter 12 kudos — author text stays.',
+        '用户评论正文不得翻译');
+    assert.strictEqual(T('editor-title'), '添加新评论', 'Add a new comment 未翻译');
+    assert.strictEqual(T('editor-fontsize'), '12', '字号当前值不得翻译');
+    assert.strictEqual(T('editor-fontfamily'), 'Verdana', '字体当前值不得翻译');
+    assert.strictEqual(T('editor-emoticons'), '使用表情', 'Use emoticons 未翻译');
+    assert.strictEqual(T('lbl-editor-submit'), '提交', 'Submit 未翻译');
+    assert.strictEqual(T('lbl-editor-cancel'), '取消', 'Cancel 未翻译');
+    assert.strictEqual(T('editor-body'), 'Draft comment text with Report and Reply words.', '编辑器正文不得翻译');
+    assert.strictEqual(T('report-title'), '举报模组', 'Report a mod 未翻译');
+    assert.strictEqual(T('report-1'), '我在使用此模组时遇到问题', '举报选项 1 未翻译');
+    assert.strictEqual(T('report-2'), '模组未按预期工作。', '举报选项 2 未翻译');
+    assert.strictEqual(T('report-3'), '我不喜欢此内容', '举报选项 3 未翻译');
+    assert.strictEqual(T('report-4'), '此模组包含我不认同的内容。', '举报选项 4 未翻译');
+    assert.strictEqual(T('report-5'), '我认为此模组违反了规则', '举报选项 5 未翻译');
+    assert.strictEqual(T('report-6'), '此模组不符合社区准则。', '举报选项 6 未翻译');
+    assert.strictEqual(T('report-guide'), '阅读我们的举报准则，了解更多规则。', '举报准则拆句未翻译');
+    assert.strictEqual(d.getElementById('report-guide-link').getAttribute('href'), 'https://help.nexusmods.com/',
+        '举报准则链接 href 被改动');
+    assert.strictEqual(T('report-next'), '下一步', 'Next 未翻译');
+    assert.strictEqual(T('ugc-old-detail'), 'Track and Manual are words in the author description; Add media too.',
+        '描述正文不得翻译');
+    /* WysiBB 悬浮提示是 hover 时才挂载的临时节点：动态插入后由观察器接管，
+     * 只翻动作名，快捷键节点 [ctrl+shift+1] 逐字节保留 */
+    const tip = d.createElement('span');
+    tip.className = 'btn-tooltip';
+    tip.id = 'wysibb-tip';
+    tip.innerHTML = 'Insert image <ins class="decoration"></ins><span class="tthotkey" id="wysibb-hotkey">[ctrl+shift+1]</span>';
+    d.body.appendChild(tip);
+    await wait(200);
+    assert.strictEqual(tip.textContent, '插入图片[ctrl+shift+1]', 'WysiBB 提示未翻译或快捷键被改：' + tip.textContent);
+    assert.strictEqual(d.getElementById('wysibb-hotkey').textContent, '[ctrl+shift+1]', '快捷键节点不得改动');
+    dom.window.close();
+});
+
+const NX_CARDS_HTML = `<!DOCTYPE html><html><body>
+  <section class="flex flex-col flex-wrap justify-between gap-3">
+    <div class="flex flex-col gap-2 rounded-sm bg-surface-translucent-low backdrop-blur-xs" id="steam-affiliate-card">
+      <div class="flex items-center gap-2">
+        <a class="nxm-button nxm-button-secondary-filled-strong" id="steam-buy-now"
+           href="https://www.instant-gaming.com/en/9575-buy-helldivers-2-pc-game-steam-europe-and-us-and-canada/"><span id="steam-buy-label">Buy now</span></a>
+      </div>
+      <p class="text-body-sm" id="steam-affiliate-label">Affiliate link</p>
+    </div>
+    <div class="flex flex-col gap-2 rounded-sm bg-surface-translucent-low backdrop-blur-xs" id="vortex-card">
+      <p class="text-body-sm" id="vortex-sentence">The powerful open-source mod manager from Nexus Mods.</p>
+      <button class="nxm-button nxm-button-secondary" id="vortex-learn-more">LEARN MORE</button>
+    </div>
+  </section>
+  <p id="body-buy-now">Buy now</p>
+</body></html>`;
+
+await test('Nexus Steam 联盟卡与 Vortex 卡：Buy now / Affiliate link / Vortex 句 / LEARN MORE 中文化，购买 href 与卡外同形文案不动', async () => {
+    const dom = boot(NX_CARDS_HTML, 'https://www.nexusmods.com/games/helldivers2/mods/10652');
+    const d = dom.window.document;
+    await wait(120);
+    const T = id => d.getElementById(id).textContent;
+    assert.strictEqual(T('steam-buy-label'), '立即购买', 'Buy now 未翻译');
+    assert.strictEqual(T('steam-affiliate-label'), '联盟链接', 'Affiliate link 未翻译');
+    assert.strictEqual(d.getElementById('steam-buy-now').getAttribute('href'),
+        'https://www.instant-gaming.com/en/9575-buy-helldivers-2-pc-game-steam-europe-and-us-and-canada/',
+        '购买链接 href 被改动');
+    assert.strictEqual(T('vortex-sentence'), '来自 Nexus Mods 的强大开源模组管理器。', 'Vortex 说明未翻译');
+    assert.strictEqual(T('vortex-learn-more'), '了解更多', 'LEARN MORE 未翻译');
+    assert.strictEqual(T('body-buy-now'), 'Buy now', '卡片外的同形文案不得翻译');
+    dom.window.close();
+});
+
+const NX_PREMIUM_HERO_HTML = `<!DOCTYPE html><html><body>
+  <section class="flex items-center justify-center">
+    <div class="w-full space-y-8 rounded-lg border border-premium-moderate bg-center p-6" id="premium-hero">
+      <div class="flex flex-col items-start gap-6">
+        <div class="flex flex-col gap-y-3">
+          <p class="text-heading-sm" id="hero-title">Get fast downloads with <span id="hero-title-premium">premium</span></p>
+          <div class="flex flex-col gap-y-2">
+            <p class="text-body-xl text-translucent-moderate" id="hero-copy">Try Premium free to <strong id="hero-emphasis">auto-install collections</strong>, get <span id="hero-emphasis-2">uncapped download speeds</span> and <span id="hero-emphasis-3">browse ad-free</span>.</p>
+            <p class="text-body-xl text-translucent-moderate" id="hero-copy-single">Try Premium free to auto-install collections, get uncapped download speeds and browse ad-free.</p>
+          </div>
+        </div>
+        <div><a class="nxm-button" id="hero-cta" href="https://users.nexusmods.com/account/billing/premium"><span>Start free trial</span></a></div>
+      </div>
+    </div>
+  </section>
+  <p id="body-premium">Try Premium free to auto-install collections, get uncapped download speeds and browse ad-free.</p>
+</body></html>`;
+
+await test('Nexus Premium 大图：视觉标题与试用说明（整句/拆句/强调节点）中文化，CTA 官方落点不动，卡外同句保持原文', async () => {
+    const dom = boot(NX_PREMIUM_HERO_HTML, 'https://www.nexusmods.com/games/helldivers2/mods/10652');
+    const d = dom.window.document;
+    await wait(120);
+    const T = id => d.getElementById(id).textContent;
+    assert.strictEqual(T('hero-title'), '开通会员，下载更快', '视觉标题未翻译');
+    assert.strictEqual(T('hero-copy'), '免费试用 Premium，自动安装合集，不限速下载与无广告浏览。',
+        '强调节点拆句未翻译：' + T('hero-copy'));
+    assert.strictEqual(T('hero-copy-single'), '免费试用 Premium：自动安装合集、不限速下载，并无广告浏览。',
+        '整句形态未翻译');
+    assert.strictEqual(d.getElementById('hero-cta').getAttribute('href'),
+        'https://users.nexusmods.com/account/billing/premium', '官方账单落点被改动');
+    assert.strictEqual(T('body-premium'),
+        'Try Premium free to auto-install collections, get uncapped download speeds and browse ad-free.',
+        '大图卡外的同句正文不得翻译');
+    dom.window.close();
+});
+
+/* ---- v1.0.15 补：游戏页页头三标签（真实 DOM `section[aria-labelledby="game-header"]`）----
+ * 真实结构是「标签链接 + 相邻 <p> 计数」，与区块行的 `View all` 是两个结构；
+ * 这组用例锁三标签文案、数字与 href，并确认卡片标题（硬 UGC）与卡外同形文本不受影响。 */
+const NX_GAME_HEADER_HTML = `<!DOCTYPE html><html><body>
+  <section aria-labelledby="game-header">
+    <h1 id="game-title">Helldivers 2</h1>
+    <div class="flex gap-x-4">
+      <div class="flex items-baseline gap-x-1">
+        <a class="nxm-link nxm-link-variant-secondary nxm-link-strong text-body-md"
+           id="tab-mods-link" href="/games/helldivers2/mods">Mods</a>
+        <p class="text-body-sm text-neutral-subdued" id="tab-mods-count">18,392</p>
+      </div>
+      <div class="flex items-baseline gap-x-1">
+        <a class="nxm-link nxm-link-variant-secondary nxm-link-strong text-body-md"
+           id="tab-collections-link" href="/games/helldivers2/collections">Collections</a>
+        <p class="text-body-sm text-neutral-subdued" id="tab-collections-count">412</p>
+      </div>
+      <div class="flex items-baseline gap-x-1">
+        <a class="nxm-link nxm-link-variant-secondary nxm-link-strong text-body-md"
+           id="tab-media-link" href="/games/helldivers2/media">Media</a>
+        <p class="text-body-sm text-neutral-subdued" id="tab-media-count">5,001</p>
+      </div>
+    </div>
+    <a class="nxm-link nxm-link-variant-secondary" id="header-view-all"
+       href="/games/helldivers2/mods">View all</a>
+  </section>
+  <section class="flex flex-col gap-4">
+    <a class="relative block" id="card-link" href="/games/helldivers2/mods/10652">
+      <h2 data-e2eid="mod-tile-title" id="card-title">Mods</h2>
+      <p data-e2eid="mod-tile-summary" id="card-summary">Mods and Collections mentioned by the author.</p>
+    </a>
+  </section>
+  <!-- 正文里的同形单词由既有全站词库负责，不属于本条规则的定域范围 -->
+</body></html>`;
+
+await test('Nexus 游戏页页头三标签：Mods/Collections/Media 与相邻计数、链接 href 定域翻译，卡片与卡外同形文本不动', async () => {
+    const dom = boot(NX_GAME_HEADER_HTML, 'https://www.nexusmods.com/games/helldivers2');
+    const d = dom.window.document;
+    await wait(120);
+    const T = id => d.getElementById(id).textContent;
+    assert.strictEqual(T('tab-mods-link'), '模组', '页头 Mods 标签未翻译：' + T('tab-mods-link'));
+    assert.strictEqual(T('tab-collections-link'), '合集', '页头 Collections 标签未翻译');
+    assert.strictEqual(T('tab-media-link'), '媒体', '页头 Media 标签未翻译');
+    assert.strictEqual(T('tab-mods-count'), '18,392', 'Mods 计数被改动');
+    assert.strictEqual(T('tab-collections-count'), '412', 'Collections 计数被改动');
+    assert.strictEqual(T('tab-media-count'), '5,001', 'Media 计数被改动');
+    const hrefs = {
+        'tab-mods-link': '/games/helldivers2/mods',
+        'tab-collections-link': '/games/helldivers2/collections',
+        'tab-media-link': '/games/helldivers2/media',
+    };
+    for (const [id, href] of Object.entries(hrefs)) {
+        assert.strictEqual(d.getElementById(id).getAttribute('href'), href, id + ' 的 href 被改动');
+    }
+    /* 负例 1：页头里不在三标签结构内的 View all 链接（本文档没有区块行）保持原文 */
+    assert.strictEqual(T('header-view-all'), 'View all', '三标签结构外的 View all 不得翻译');
+    /* 负例 2：卡片标题/摘要属硬 UGC，标题恰好叫 Mods 也不翻 */
+    assert.strictEqual(T('card-title'), 'Mods', '卡片标题不得翻译');
+    assert.strictEqual(T('card-summary'), 'Mods and Collections mentioned by the author.', '卡片摘要不得翻译');
+    dom.window.close();
+});
+
+/* ---- v1.0.15 补：Premium 大图 / 顶部窄条两处外壳里的试用 CTA ---- */
+const NX_PREMIUM_CTA_HTML = `<!DOCTYPE html><html><body>
+  <section class="flex items-center justify-center">
+    <div class="w-full space-y-8 rounded-lg border border-premium-moderate bg-center p-6" id="premium-hero">
+      <div><a class="nxm-button" id="hero-cta"
+        href="https://users.nexusmods.com/account/billing/premium"><span>Start free trial</span></a></div>
+    </div>
+  </section>
+  <div class="relative flex justify-between gap-3 bg-premium-weak px-3 py-2.5" id="promo-shell">
+    <a class="nxm-button nxm-button-sm" id="strip-cta"
+       href="https://users.nexusmods.com/account/billing/premium">Start free trial</a>
+  </div>
+  <div class="relative flex justify-between gap-3 bg-premium-weak px-3 py-2.5" id="promo-shell-billing">
+    <a class="nxm-button nxm-button-sm" id="strip-billing"
+       href="https://users.nexusmods.com/account/billing/history">Start free trial</a>
+  </div>
+  <a class="nxm-button" id="account-manage"
+     href="https://users.nexusmods.com/account/billing/history">Start free trial</a>
+</body></html>`;
+
+await test('Nexus Premium CTA：大图与顶部窄条的官方试用入口统一译作「免费试用」，href 不动，关闭开关后逐字还原', async () => {
+    const dom = boot(NX_PREMIUM_CTA_HTML, 'https://www.nexusmods.com/games/helldivers2');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    await wait(120);
+    const T = id => d.getElementById(id).textContent;
+    assert.strictEqual(T('hero-cta'), '免费试用', '大图 CTA 未统一译作免费试用：' + T('hero-cta'));
+    assert.strictEqual(T('strip-cta'), '免费试用', '顶部窄条 CTA 未统一译作免费试用：' + T('strip-cta'));
+    assert.strictEqual(d.getElementById('hero-cta').getAttribute('href'),
+        'https://users.nexusmods.com/account/billing/premium', '大图 CTA 的官方落点被改动');
+    assert.strictEqual(d.getElementById('strip-cta').getAttribute('href'),
+        'https://users.nexusmods.com/account/billing/premium', '窄条 CTA 的官方落点被改动');
+    /* 负例：功能性账单入口（外壳内但落点不是官方会员页 / 外壳外的账号入口）一律保持原文 */
+    assert.strictEqual(T('strip-billing'), 'Start free trial', '外壳内的功能性账单入口不得翻译');
+    assert.strictEqual(T('account-manage'), 'Start free trial', '外壳外的账号账单入口不得翻译');
+    /* 关闭开关后逐字还原原文 */
+    api.setEnabled(false);
+    assert.strictEqual(T('hero-cta'), 'Start free trial', '关闭后大图 CTA 未还原原文');
+    assert.strictEqual(T('strip-cta'), 'Start free trial', '关闭后窄条 CTA 未还原原文');
+    api.setEnabled(true);
+    assert.strictEqual(T('hero-cta'), '免费试用', '再次开启后大图 CTA 未恢复译文');
+    dom.window.close();
+});
+
 console.log('\n' + passed + ' passed, ' + failures.length + ' failed');
 if (failures.length) {
     for (const f of failures) console.error('\n--- ' + f.name + '\n' + (f.error && f.error.stack || f.error));

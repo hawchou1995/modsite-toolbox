@@ -110,3 +110,276 @@
 - **不隐藏祖父节点**：同一祖父里还有站点数据与服务器信息。账单管理控件、只有图标的同形按钮、
   其它 `nexusmods.com` 子域拼出的同名路径、标题不是支撑栏标题的块全部不标记（`test/cleanup.test.mjs` 负例）。
 - 可逆：关闭广告净化只移除标记属性与样式表，节点与真实 `href` 不动。
+
+
+---
+
+# v1.0.15 增量（2026-12）：内容偏好 / 游戏页区块 / 列表控件 / 旧详情页 / 营销卡
+
+标注口径：**[实 DOM]** = 由协调者在真实页面上取回的节点与文案；**[人工构造]** = 依据站点文案与
+已知类名在 jsdom 里搭的等价夹具，只用于锁行为，不声称在实页逐字节对齐。
+本轮不记录账号、Cookie、本机路径或任何凭据。
+
+## 7. 内容偏好面板（Adult content / AI usage）
+
+**[实 DOM] 触发与容器**
+
+```html
+<button id="headlessui-popover-button-<随机>" class="nxm-button nxm-button-secondary">…</button>
+<div id="headlessui-popover-panel-<随机>" class="z-dropdown scrollbar overflow-y-auto">
+  <h2>Content preferences</h2>
+  <a href="/settings/content-blocking">…</a>            ← 面板内唯一官方落点
+  <p class="text-body-md text-neutral-moderate">Adult content</p>
+  <p class="text-body-sm text-neutral-subdued">…说明…</p>
+</div>
+```
+
+- 定域：`div[id^="headlessui-popover-panel"].z-dropdown:has(a[href*="/settings/content-blocking"])`。
+  同时要求「headlessui popover 面板 + z-dropdown」与「面板内存在官方内容屏蔽落点」，站内其它
+  popover（时间范围、排序）不带该落点，因此不会拿到这批词条。
+- 选项标题固定在 `p.text-body-md.text-neutral-moderate`，说明固定在
+  `p.text-body-sm.text-neutral-subdued`；选项名与说明是**两段独立文本节点**。
+- 面板外的同形句子（正文、模组描述）不在面板里，保持原文（`test/browser.test.mjs` 有反例）。
+
+**[实 DOM] 成人内容词条**：Adult content / Hide adult content / Show adult content /
+Show adult content with blur / Blurred content can be revealed on click /
+Specify what type(s) of adult content you’d like to see / Extreme violence / Sexualised /
+Swearing/Profanity / Pornographic / Suicide / Self-harm / Depression / Body stigma /
+Eating disorder / Harmful substances。
+
+**[实 DOM] AI 段完整词条**（长说明句超过全局正则长度门槛，只能走上下文词库精确命中）：
+
+| 原文 | 译法 |
+|---|---|
+| AI usage | AI 使用 |
+| Specify what type(s) of AI-related content you’d like to see | 指定你想看到的 AI 相关内容类型 |
+| AI-Generated Content | AI 生成内容 |
+| AI produced the majority of the code, or the UI, or the voices, the dialogue, the translations, music or other assets. | AI 生成了大部分代码、界面、语音、对话、翻译、音乐或其他资产。 |
+| AI Assisted | AI 辅助 |
+| Developer-led code, content, or mod assets, with limited AI involvement, AI texture upscaling, AI audio upscaling/cleaning, AI concept art not in final mod content. | 由开发者主导的代码、内容或模组资产，AI 参与有限：AI 材质放大、AI 音频放大 / 清理、未进入最终模组内容的 AI 概念图。 |
+| AI Media | AI 媒体 |
+| AI promotional art, thumbnails, videos, mod page descriptions or media outside of the mod content in-game. | 模组内容之外的 AI 宣传图、缩略图、视频、模组页描述或媒体。 |
+
+- 触发按钮文案 `Content preferences` 另有一条只钉实测 class 的规则
+  （`button[id^="headlessui-popover-button"].nxm-button.nxm-button-secondary`），弹层关闭时也能翻。
+- 直引号/弯引号两种写法（`Don't`/`Don’t`、`you'd`/`you’d`）都登记，避免站点混用导致漏译。
+
+## 8. 游戏页 `/games/<slug>` 区块行、时间范围与作者行
+
+**[实 DOM] 区块行**
+
+```html
+<section …>
+  <div class="flex items-center justify-between">
+    <h2 …>Mods<span …>18,392</span></h2>
+    <a class="nxm-link nxm-link-variant-secondary" href="/games/<slug>/mods">View all</a>
+  </div>
+</section>
+```
+
+- 标题与计数是两个文本节点，计数一位不动；`View all` 的 href 属于 `/games/` 族、命中全局
+  ignore 整族保护，因此该规则带 `allow: section .flex.items-center.justify-between a.nxm-link`
+  **只**放行这一行里的 nxm-link。区块行外的同形链接（没有 allow）仍保持原文。
+- Collections / Media 两行结构相同（href 分别是 `/collections`、`/media`）。
+
+**[实 DOM] 页头三标签（与上面的区块行是两个结构，互不覆盖）**
+
+```html
+<section aria-labelledby="game-header">
+  <div class="flex gap-x-4">
+    <div class="flex items-baseline gap-x-1">
+      <a class="nxm-link nxm-link-variant-secondary nxm-link-strong text-body-md"
+         href="/games/<slug>/mods">Mods</a>
+      <p class="…">18,392</p>
+    </div>
+    … collections / media 同形（href 后缀分别是 /collections、/media）…
+  </div>
+</section>
+```
+
+- 实测口径：容器 `section[aria-labelledby="game-header"]`、标签链接的 href 后缀与相邻计数节点由
+  协调者在**真实游戏页**上确认；上面这段 HTML 是按取回的节点层级与类名重建的等价片段，不是逐字节
+  的页面源码。三标签的 href 同样落在 `/games/` 族、命中全局 ignore 整族保护，因此另起一条 scoped
+  规则（`selector` 钉住 `div.flex.gap-x-4 > div.flex.items-baseline.gap-x-1`，`allow` 只放行该层
+  `a.nxm-link.nxm-link-variant-secondary.nxm-link-strong.text-body-md` 自身）。计数 `<p>` 是独立文本
+  节点、数字一位不动；卡片标题/摘要（hardUgc）不受影响。
+- 上图区块行（`View all`）与这三标签**互不覆盖**：v1.0.15 早期只写了区块行那条规则，页头三标签
+  从未被覆盖到，本轮单独补一条，`test/browser.test.mjs` 里两条规则各有正负例。
+
+**[实 DOM] 时间范围枚举**：24 Hours / 7 Days / 14 Days / 28 Days / 1 Year（与浏览页同一批固定枚举），
+只翻单位、数字原样；容器锚点取 `[role="group"|"radiogroup"]`、`[class~="group/select"]`、
+headlessui listbox/popover 面板。
+
+**[待实页锚点] 作者行**（`Showing max 1 new mod per author.` / `Show all` / `+3 mods from this author`）：
+文案已实测，但容器稳定类名未取到，暂按 `[role="status"], [class*="author"], [class*="notice"]`
+定域。这些形状（`N comments` / `N kudos` / `+N mods from this author`）**不再进全页 patterns**，
+避免作者在正文里写出同形句子被误翻。
+
+## 9. 列表显示 / 排序控件与偏好链接
+
+**[实 DOM]**
+
+```html
+<button id="headlessui-listbox-button-<随机>" aria-label="显示">…</button>
+<div role="listbox" class="z-dropdown">
+  <span class="line-clamp-2 grow">Standard</span>
+  <span class="line-clamp-2 grow">Compact</span>
+  <span class="line-clamp-2 grow">List</span>
+  …排序值（Date Published / Last Updated / …）…
+  <span>Customise your </span><a class="nxm-link nxm-link-variant-secondary nxm-link-info"
+      href="/settings/preferences">preference</a>
+</div>
+```
+
+- 显示密度与排序值同在一个 `div[role="listbox"].z-dropdown`：Standard / Compact / List 与
+  `NX_SORT_VOCAB`（Last Updated 等）合并成一条上下文词表，排序**选项与当前值**都能翻。
+- 底部偏好链接是拆节点：`Customise your` + `preference`，用 `rawPatterns` 逐段命中，
+  `<a>` 元素与 `/settings/preferences` href 一位不动（用例断言 tagName 仍是 A）。
+- 触发按钮的 `aria-label` 由既有词库翻成「显示」，因此选择器**不**依赖 aria-label。
+
+**[实 DOM] 下载数徽章提示**：`div.z-tooltip[role="tooltip"]` 内整句
+`Total number of downloads, updates every 15 minutes.` → 下载总次数，每 15 分钟更新一次。
+
+## 10. 旧详情页 `/<game>/mods/<id>`（含评论区与编辑器）
+
+**[实 DOM] 动作控件与标签页**
+
+```html
+<div id="action-media"><div class="drop-down"><button class="btn"><span class="flex-label">Add media</span></button></div></div>
+<ul class="modactions"><li><a class="toggle-track-mod"><span class="flex-label">Track</span></a></li></ul>
+<div class="sideitems side-tags"><div class="sideitem"><a class="popup-btn-ajax">Tag this mod</a></div></div>
+<ul class="modtabs">
+  <li class="mod-page-tab-files"><a href="?tab=files"><span class="tab-label">Files</span></a><span>128</span></li>
+  …
+</ul>
+```
+
+- `span.tab-label` 实际是 Title Case：Description / Files / Images / Videos / Posts / Bugs / Logs / Stats
+  （页面 CSS 才转大写），计数在相邻节点、一位不动。Manual / Add images / Link a new video 同属这一组
+  动作控件，一并按 `#action-media, ul.modactions, ul.modtabs, .sideitems.side-tags` 定域。
+- 面包屑末段是分类名（实测 `User Interface`），分类词表只在分类容器里生效，详情页面包屑另补词条。
+- 旧页 `button.rj-vortex-button`（CSS 视觉大写）文案 `Learn more` → 了解更多。
+
+**[实 DOM] 评论区固定 UI**
+
+```html
+<div id="comment-container-wrapper">
+  <div class="comment-search"><input id="comment_search" class="form-field" placeholder="Search comments..."></div>
+</div>
+<div id="comment-container">
+  <h2 id="comment-count">13 comments</h2>
+  <div class="comment-nav"><div class="pagination"><span class="navlabel">Pages</span>…</div></div>
+  <a id="add-comment"><span class="flex-label">Add comment</span></a>
+  <div class="comment-head"><div class="comment-details"><ul class="clearfix">
+    <li><span class="status-supporter">supporter</span></li>
+    <li><span class="status-user">member</span></li>
+    <li>12 kudos</li></ul></div>
+    <ul class="actions"><li><a class="popup-btn-ajax"><span class="flex-label">Report</span></a></li>
+      <li><a id="button-reply-to-…"><span class="flex-label">Reply</span></a></li></ul></div>
+  …
+</div>
+```
+
+- `#comment_search` 在 `#comment-container-wrapper` 下、与 `#comment-container` **同级**，
+  因此 allow 按 wrapper 定域；计数标题只放行 `h2#comment-count`，不放行整棵 h2。
+- 截图主标题是 `13 comments`（旧注释里的 `Posts: N comment(s)` 也登记），两种形态都在评论区词表里。
+
+**[实 DOM] 编辑器是 WysiBB（不是 SCEditor）**
+
+```html
+<div id="add-comment-form-0" class="comment-reply"><div>
+  <h3>Add a new comment</h3>
+  <div class="wysibb-toolbar">
+    <div class="wysibb-toolbar-btn wbb-select wbb-fontsize"><span class="val">12</span></div>
+    <div class="wysibb-toolbar-btn wbb-select wbb-fontfamily"><span class="val">Verdana</span></div>
+  </div>
+  <div class="choice-list"><label><span class="check-label">Use emoticons</span></label></div>
+  <div class="wysibb-text-editor" contenteditable="true">…用户正文…</div>
+  <ul class="actions"><li><a class="submit-comment">Submit</a></li><li><a class="btn">Cancel</a></li></ul>
+</div></div>
+```
+
+- `.comment-reply` 落在 `.comment` 软 ignore 树里，所以编辑器规则按**同一批站方控件**写 allow
+  （h3 / `.wysibb-toolbar-btn.wbb-select` / `.choice-list label span.check-label` /
+  `ul.actions a.submit-comment` / `ul.actions a.btn`），不把整棵 `.comment-reply` 开放给通用词库。
+- 编辑器正文 `contenteditable` 由 exclude 挡住；`span.val` 的当前字号/字体原样保留。
+- 悬浮提示（真实 hover 取回）：临时 `SPAN.btn-tooltip` 文本 `Insert image [ctrl+shift+1]`，
+  子节点 `INS`（装饰）与 `SPAN.tthotkey`（`[ctrl+shift+1]`），**没有 title 属性**。
+  只翻动作名，快捷键节点逐字节保留；提示按节点自身 allow 放行并 guard 正文。
+
+**[实 DOM] 举报弹窗**
+
+- `Report a mod` 及其六个选项、`Next` 是整句固定文案，容器按 `[role="dialog"], [class*="modal"]` 定域。
+- `Read our <a>Reporting Guidelines</a> to learn more about our rules.` 是**已知拆节点**（截图直出）：
+  三个片段分别精确命中（`Read our ` → 阅读我们的、`Reporting Guidelines` → 举报准则、
+  ` to learn more about our rules.` → ，了解更多规则。），`<a>` 元素与 href 不动。
+
+## 11. Steam 联盟卡与 Premium 大图（汉化 + 净化）
+
+**[实 DOM] Steam 联盟卡**
+
+```html
+<section class="flex flex-col flex-wrap justify-between …">
+  <div class="flex flex-col gap-2 rounded-sm bg-surface-translucent-low backdrop-blur-xs">
+    <div class="flex items-center gap-2">
+      <a class="nxm-button nxm-button-secondary-filled-strong"
+         href="https://www.instant-gaming.com/en/9575-buy-helldivers-2-pc-game-steam-europe-and-us-and-canada/">
+        <span>Buy now</span></a>
+    </div>
+    <p>Affiliate link</p>
+  </div>
+</section>
+```
+
+- 汉化：`Buy now` → 立即购买、`Affiliate link` → 联盟链接（联盟标识双语），href 不动。
+- 净化（guarded，只标记这张卡的 DIV，不删节点）：① DIV 同时带
+  `bg-surface-translucent-low` + `rounded-sm` + `backdrop-blur-xs`，祖先 `section` 带
+  `flex-wrap` + `justify-between`；② 卡内 `a.nxm-button[href]` 是 `https` +
+  主机确为 `www.instant-gaming.com` + `/<语言>/<商品号>-buy-…` 商品页；③ 卡内有**独立 `<p>`**
+  整段文本恰为 `Affiliate link` / `联盟链接`。
+- 同段的 Vortex 卡没有商品落点，既不隐藏也不受影响；近似域名/html/泛句子/少类名的候选都不标记。
+
+**[实 DOM] Premium 大图**
+
+```html
+<section class="flex items-center justify-center">
+  <div class="w-full space-y-8 rounded-lg border border-premium-moderate bg-center p-6">
+    <div class="flex flex-col items-start gap-6">
+      <div class="flex flex-col gap-y-3">
+        <div class="flex flex-col gap-y-2">
+          <p class="text-body-xl text-translucent-moderate">Try Premium free to
+            <strong>auto-install collections</strong>, get uncapped download speeds and browse ad-free.</p>
+```
+
+- 视觉标题 `Get fast downloads with` + `premium` 拆两节点；正文里的强调节点至少拆出
+  `auto-install collections`、`uncapped download speeds`、`browse ad-free`。
+  整句走词库，拆句走 rawPatterns（最长片段优先，再兜单段与连接词），任意拆法都读得通。
+- 净化：① DIV 带 `border-premium-moderate`，祖先 `section` 同时带 `items-center` + `justify-center`；
+  ② 卡内 CTA 指向官方账单会员页（`https` + `users.nexusmods.com` + 精确 `/account/billing/premium`），
+  可见文案是 `Start free trial` / `开始免费试用` / `免费试用`（本站词库译法，汉化开启后判定仍成立）；
+  ③ 卡内含实测营销句（中英双态）。
+- 汉化：卡内 CTA 与旧窄条 `div.bg-premium-weak` 里的官方试用入口**统一译作「免费试用」**
+  （词条 `Start free trial → 免费试用`，与浏览页同译）。定域按两处外壳分别写：卡内取
+  `div[class~="border-premium-moderate"] a.nxm-button[href]`，窄条取
+  `div[class~="bg-premium-weak"] a.nxm-button` + 落点前缀（官方账单会员页
+  `https://users.nexusmods.com/account/billing/premium`，或 `…/register?premium=…`）。
+  `href` 一律不动；**功能性账单入口**（外壳内但落点是 `/account/billing/history` 一类、以及外壳外的
+  账号入口）保持原文，`test/browser.test.mjs` 有正负例与关闭开关后的逐字还原断言。此前该 CTA 只在
+  browse 页词库里，游戏页两处外壳的 `Start free trial` 一直是英文。
+  取证口径：外壳结构、CTA 落点与可见文案由协调者在真实页面上确认；夹具是按取回结构重建的等价片段。
+- 旧窄条 `div.bg-premium-weak`（`Try Premium free - unlock faster downloads & 1-click installs`）与
+  页脚「支持 NEXUS MODS」试用块沿用既有规则，互不替代；关闭净化时两类营销文案都照常汉化。
+- 购买/账单/试用取消到期/功能性下载控件、与用户同名的内容、模组标题与图片一律原样。
+
+## 12. 已知边界与本轮调整
+
+- **评论 ignore 收窄**：v1.0.15 之前 `[class*="comment"]` / `[class*="Comment"]` 整族忽略，会把站方控件
+  （`.comment-search` 祖先、`.comment-nav`、`.comment-reply` 编辑器）一起锁死；而**属性通道
+  （placeholder）没有 allow 通道**，所以改为按正文语义类逐个忽略
+  （`.comment-content`、`.comment-body`、`[class*="commentText"]`、`[class*="comment-text"]`、
+  `[class*="commentBody"]`、`[class*="comment-body"]`）。边界：若站点把正文放进其它类名，
+  该正文只在恰好等于某条固定词条时才可能被翻（引擎未改，本轮不扩共享引擎）。
+- 作者行 `+N mods from this author` 的容器尚未取到稳定锚点，用 `author / notice / status` 语义容器兜住。
+- 旧页 `alt`（如通知齿轮）仍不在属性白名单，行为与 v1.0.14 一致。
+- 验证：`node test/browser.test.mjs` / `node test/cleanup.test.mjs`（jsdom，读 `dist/mods-zh.user.js`，
+  需先本地 `node build.mjs`）。本轮新增用例见两个测试文件末尾的 v1.0.15 段落。

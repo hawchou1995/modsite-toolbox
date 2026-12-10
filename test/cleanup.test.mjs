@@ -716,6 +716,143 @@ await test('ab 还原：有效原值 1|<exp> 在关闭后逐字节写回；过�
     }
 });
 
+/* ---- v1.0.15：Steam 联盟卡与 Premium 大图卡（真实 DOM 结构 + 判定不通过的负例） ---- */
+
+const NEXUS_CARDS_HTML = `<!DOCTYPE html><html><head></head><body>
+  <header aria-label="Header"><nav><a id="account-menu" href="https://users.nexusmods.com/account">Account</a></nav></header>
+  <main>
+    <section class="flex flex-col flex-wrap justify-between gap-3" id="buy-row">
+      <div class="flex flex-col gap-2 rounded-sm bg-surface-translucent-low backdrop-blur-xs" id="steam-card">
+        <div class="flex items-center gap-2">
+          <a class="nxm-button nxm-button-secondary-filled-strong" id="steam-buy"
+             href="https://www.instant-gaming.com/en/9575-buy-helldivers-2-pc-game-steam-europe-and-us-and-canada/"><span>Buy now</span></a>
+        </div>
+        <p class="text-body-sm" id="steam-affiliate">Affiliate link</p>
+      </div>
+      <div class="flex flex-col gap-2 rounded-sm bg-surface-translucent-low backdrop-blur-xs" id="vortex-card">
+        <p class="text-body-sm">The powerful open-source mod manager from Nexus Mods.</p>
+        <button class="nxm-button nxm-button-secondary">Learn more</button>
+      </div>
+      <div class="flex flex-col gap-2 rounded-sm bg-surface-translucent-low backdrop-blur-xs" id="steam-foreign-host">
+        <a class="nxm-button nxm-button-secondary-filled-strong" id="steam-foreign-buy"
+           href="https://www.instant-gaming.example/en/9575-buy-helldivers-2-pc-game/">Buy now</a>
+        <p>Affiliate link</p>
+      </div>
+      <div class="flex flex-col gap-2 rounded-sm bg-surface-translucent-low backdrop-blur-xs" id="steam-plain-http">
+        <a class="nxm-button nxm-button-secondary-filled-strong" id="steam-http-buy"
+           href="http://www.instant-gaming.com/en/9575-buy-helldivers-2-pc-game/">Buy now</a>
+        <p>Affiliate link</p>
+      </div>
+      <div class="flex flex-col gap-2 rounded-sm bg-surface-translucent-low backdrop-blur-xs" id="steam-prose-only">
+        <a class="nxm-button nxm-button-secondary-filled-strong" id="steam-prose-buy"
+           href="https://www.instant-gaming.com/en/9575-buy-helldivers-2-pc-game/">Buy now</a>
+        <p>Affiliate links are used across this page.</p>
+      </div>
+      <div class="flex flex-col gap-2 rounded-sm bg-surface-translucent-low" id="steam-missing-class">
+        <a class="nxm-button nxm-button-secondary-filled-strong" id="steam-missing-buy"
+           href="https://www.instant-gaming.com/en/9575-buy-helldivers-2-pc-game/">Buy now</a>
+        <p>Affiliate link</p>
+      </div>
+    </section>
+    <section class="flex items-center justify-center">
+      <div class="w-full space-y-8 rounded-lg border border-premium-moderate bg-center p-6" id="premium-hero">
+        <div class="flex flex-col items-start gap-6">
+          <div class="flex flex-col gap-y-3">
+            <div class="flex flex-col gap-y-2">
+              <p class="text-body-xl text-translucent-moderate">Try Premium free to auto-install collections, get uncapped download speeds and browse ad-free.</p>
+            </div>
+            <div><a class="nxm-button" id="hero-cta" href="https://users.nexusmods.com/account/billing/premium"><span>Start free trial</span></a></div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="flex items-center justify-center">
+      <div class="w-full space-y-8 rounded-lg border border-premium-moderate bg-center p-6" id="hero-lookalike-host">
+        <p class="text-body-xl text-translucent-moderate">Try Premium free to auto-install collections</p>
+        <a class="nxm-button" id="hero-lookalike-cta" href="https://www.nexusmods.com/account/billing/premium"><span>Start free trial</span></a>
+      </div>
+    </section>
+    <section class="flex items-center justify-center">
+      <div class="w-full space-y-8 rounded-lg border border-premium-moderate bg-center p-6" id="hero-other-label">
+        <p class="text-body-xl text-translucent-moderate">Try Premium free to auto-install collections</p>
+        <a class="nxm-button" id="hero-other-cta" href="https://users.nexusmods.com/account/billing/premium"><span>Go premium</span></a>
+      </div>
+    </section>
+    <section class="flex items-center">
+      <div class="w-full space-y-8 rounded-lg border border-premium-moderate bg-center p-6" id="hero-not-centered">
+        <p class="text-body-xl text-translucent-moderate">Try Premium free to auto-install collections</p>
+        <a class="nxm-button" id="hero-not-centered-cta" href="https://users.nexusmods.com/account/billing/premium"><span>Start free trial</span></a>
+      </div>
+    </section>
+    <div class="mod-description" id="ugc-ads">Buy now and Affiliate link appear in the author description.</div>
+  </main>
+</body></html>`;
+
+await test('Nexus Steam 联盟卡：真实落点 + 联盟标志 + 实测组件类才标记，Vortex 卡与近似/缺项候选不动', async () => {
+    const dom = boot(NEXUS_CARDS_HTML, 'https://www.nexusmods.com/games/helldivers2/mods/10652');
+    const d = dom.window.document;
+    await wait(80);
+    const css = d.querySelector('style#mods-zh-cleanup').textContent;
+    assert.ok(!css.includes('bg-surface-translucent-low{'), 'CSS 不得只按卡片底色类隐藏');
+    assert.strictEqual(d.getElementById('steam-card').getAttribute('data-modszh-cleanup'), 'ad',
+        '真实 Steam 联盟卡应被标记');
+    assert.strictEqual(d.getElementById('steam-card').isConnected, true, '节点不得被删除（React 会重建）');
+    for (const id of ['vortex-card', 'steam-foreign-host', 'steam-plain-http', 'steam-prose-only',
+        'steam-missing-class', 'account-menu', 'ugc-ads', 'steam-buy', 'steam-affiliate']) {
+        assert.strictEqual(d.getElementById(id).hasAttribute('data-modszh-cleanup'), false, id + ' 不应被标记');
+    }
+    dom.window.__MODS_ZH__.setCleanupEnabled(false);
+    assert.strictEqual(d.getElementById('steam-card').hasAttribute('data-modszh-cleanup'), false,
+        '关闭净化后标记必须还原');
+    assert.strictEqual(d.querySelector('style#mods-zh-cleanup'), null);
+    const href = d.getElementById('steam-buy').getAttribute('href');
+    assert.strictEqual(href,
+        'https://www.instant-gaming.com/en/9575-buy-helldivers-2-pc-game-steam-europe-and-us-and-canada/',
+        '还原后购买链接必须原样');
+    dom.window.close();
+});
+
+await test('Nexus Premium 大图卡：官方账单落点 + 试用标签 + 营销句才标记，落点/标签/居中结构不符的候选不动', async () => {
+    const dom = boot(NEXUS_CARDS_HTML, 'https://www.nexusmods.com/helldivers2/mods/10652');
+    const d = dom.window.document;
+    await wait(80);
+    assert.strictEqual(d.getElementById('premium-hero').getAttribute('data-modszh-cleanup'), 'ad',
+        'Premium 大图卡应被标记');
+    for (const id of ['hero-lookalike-host', 'hero-other-label', 'hero-not-centered',
+        'hero-cta', 'hero-lookalike-cta', 'hero-other-cta', 'hero-not-centered-cta', 'ugc-ads']) {
+        assert.strictEqual(d.getElementById(id).hasAttribute('data-modszh-cleanup'), false, id + ' 不应被标记');
+    }
+    assert.strictEqual(d.getElementById('hero-cta').getAttribute('href'),
+        'https://users.nexusmods.com/account/billing/premium', '官方账单落点不得被改动');
+    dom.window.__MODS_ZH__.setCleanupEnabled(false);
+    assert.strictEqual(d.getElementById('premium-hero').hasAttribute('data-modszh-cleanup'), false,
+        '关闭净化后标记必须还原');
+    assert.strictEqual(d.getElementById('premium-hero').isConnected, true, '节点不得被删除');
+    assert.strictEqual(d.querySelector('style#mods-zh-cleanup'), null);
+    dom.window.close();
+});
+
+await test('Nexus 两张营销卡：汉化开启后（CTA/联盟标志已是中文）判定仍然成立', async () => {
+    const dom = boot(NEXUS_CARDS_HTML, 'https://www.nexusmods.com/games/helldivers2/mods/10652');
+    const d = dom.window.document;
+    await wait(120);
+    /* 汉化开启时本站词库会把 Affiliate link / Buy now 等写成中文；判定必须按中英双态比对。 */
+    assert.strictEqual(d.getElementById('steam-affiliate').textContent === 'Affiliate link' ||
+        d.getElementById('steam-affiliate').textContent === '联盟链接', true,
+        '联盟标志既非原文也非译文：' + d.getElementById('steam-affiliate').textContent);
+    assert.strictEqual(d.getElementById('steam-card').getAttribute('data-modszh-cleanup'), 'ad',
+        '汉化状态下 Steam 联盟卡仍应被标记');
+    assert.strictEqual(d.getElementById('premium-hero').getAttribute('data-modszh-cleanup'), 'ad',
+        '汉化状态下 Premium 大图卡仍应被标记');
+    dom.window.__MODS_ZH__.setCleanupEnabled(false);
+    dom.window.__MODS_ZH__.setCleanupEnabled(true);
+    assert.strictEqual(d.getElementById('steam-card').getAttribute('data-modszh-cleanup'), 'ad',
+        '关闭再开启后 Steam 联盟卡应重新标记');
+    assert.strictEqual(d.getElementById('premium-hero').getAttribute('data-modszh-cleanup'), 'ad',
+        '关闭再开启后 Premium 大图卡应重新标记');
+    dom.window.close();
+});
+
 const NL = String.fromCharCode(10);
 console.log(NL + passed + ' passed, ' + failures.length + ' failed');
 if (failures.length) {

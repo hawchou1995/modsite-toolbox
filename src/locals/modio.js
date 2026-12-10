@@ -15,6 +15,11 @@
  * h1 整体忽略（游戏名、模组名都在 h1 上），因此恰好叫 Share / Collections 的模组名不会被翻。
  * ========================================================================== */
 
+/* 聊天抽屉的真实根（登录态实点取证）：role=menu 的浮层，稳定类是
+ *   tw-fixed / tw-bg-dark-3 / mod-util-scrollbar（还带 tw-z-22）。
+ * 只取 role 与这三个稳定类，**不取 z-index 与主题色类**，换主题/层级时不至于失配。 */
+const MODIO_CHAT_DRAWER = 'div[role="menu"].tw-fixed.tw-bg-dark-3.mod-util-scrollbar';
+
 SITES.push({
     id: 'modio',
     name: 'mod.io',
@@ -69,9 +74,12 @@ SITES.push({
         /* 游戏内模组列表 https://mod.io/g/<game>/m（无 slug 段）：v1.0.13 及以前落到 global 页型，
          * 结果原生筛选（上线时间 / 平台 / 排序）与区块标题一条词库都没装载，整页仍是英文。
          * 这是独立页型（mods），词库 alias 到 game，筛选枚举与区块标题在下面的 scoped 规则里
-         * 显式带上本页型；URL 判定只认「/g/<game>/m」与「/g/<game>/m/」，带 slug 的详情页
-         * 仍由下一条规则判成 mod（不在本次改动范围）。 */
-        if (/^\/g\/[^/]+\/m\/?$/.test(path)) return 'mods';
+         * 显式带上本页型；带 slug 的详情页仍由下一条规则判成 mod（不在本次改动范围）。
+         * v1.0.15：Add 菜单实链实测 Guides 落 /g/<game>/r、Collections 落 /g/<game>/c，
+         * 两者与 /g/<game>/m 是同一套列表外壳（同样的结果计数、筛选面板与卡片），
+         * 因此**列表层**一并判成 mods；详情层（/g/<game>/r/<slug>、/g/<game>/c/<slug>）
+         * 本轮显式不扩，仍落到 global，避免把未取证的详情结构当成已适配。 */
+        if (/^\/g\/[^/]+\/(?:m|r|c)\/?$/.test(path)) return 'mods';
         if (/^\/g\/[^/]+\/m\//.test(path)) return 'mod';
         if (/^\/g\/[^/]+\/collections(?:\/|$)/.test(path)) return 'collection';
         if (/^\/g\/[^/]+\/?$/.test(path)) return 'game';
@@ -110,6 +118,9 @@ SITES.push({
             'Allow All': '全部允许',
             'Previous': '上一页',
             'Next': '下一页',
+            /* 聊天抽屉（Chat / You do not have any messages）**不进 global**：
+             * 抽屉结构已取证，规则按 role=menu 的浮层根定域（见下面 MODIO_CHAT_DRAWER 两条
+             * scoped 规则），不会按部分类名或 body 翻别处同名的标签与 UGC。 */
 
             /* ---------------- 门户与站点的真实控件（v1.0.13 实机复验） ----------------
              * 实机取样（2026-12，未登录 Chromium）：
@@ -425,6 +436,228 @@ SITES.push({
                 'Highest rated': '评分最高',
                 'Total mods': '模组总数',
                 'Alphabetical': '按名称排序',
+            },
+        },
+        /* ============== v1.0.15 实机补采（https://mod.io/g/drg/m，独立干净 Chromium） ==============
+         * 下面这一组规则全部来自实页 DOM（结构见 docs/evidence/modio-2026-12.md §10）：
+         * 结果计数、筛选条前缀、筛选面板折叠组与选项、卡片徽标与溢出计数、Add 菜单、页脚法务链接。
+         * 共同口径：只认**真实结构锚点**（引擎的 include 锚点只支持 summary / [aria-label] /
+         * h1-h4 / legend，span 标题用不了），词表只收站方受控文案，用户内容与同名自由标签保持原文。 */
+        {
+            /* 结果计数：实机 div.tw-w-full.tw-justify-end > div.tw-mr-auto.tw-whitespace-nowrap
+             *   > p.tw-text-md.tw-font-medium.tw-truncate   ->   "5,155 mods"
+             * 数字、千分位与 K/M/B 原样，只换计数词；没有数字前缀的同形节点不命中。
+             * 只装在列表页型（mods），正文里的 "5,155 mods" 不翻。 */
+            pages: ['mods'],
+            selector: 'div.tw-w-full.tw-justify-end p.tw-text-md.tw-font-medium.tw-truncate',
+            patterns: [[/^([\d,.]+[KMB]?)\s+mods?$/i, '$1 个模组']],
+        },
+        {
+            /* 筛选条标签：实机 div.mod-bg-input-hover > span.mod-text-p-xs.tw-text-nowrap，
+             * 节点里是「固定前缀 + 站点当前选中值」的**混态**文本（"Date live: Today" /
+             * "Sort: Recently added"；选中值被 select 的 option 规则翻过之后变成 "Sort: 最近添加"）。
+             * 因此用 rawPatterns（按原始文本、不归一化空白）**只替换前缀**，选中值逐字节保留；
+             * 不用全局 /^Sort: / 前缀正则 —— UGC 里以 "Sort:" 开头的正文一个字节都不能动。
+             * pages: 'all'：同一组件也出现在 /g/drg/r、/g/drg/c 与 /library（截图 My library 同族标签），
+             * 结构锚点本身已经把范围限死在筛选条这一层。 */
+            pages: 'all',
+            selector: 'div.mod-bg-input-hover > span.mod-text-p-xs.tw-text-nowrap',
+            rawPatterns: [
+                [/^Date live:\s*/, () => '上线时间：'],
+                [/^Sort:\s*/, () => '排序：'],
+                [/^My library:\s*/, () => '我的库：'],
+                [/^Platforms:\s*/, () => '平台：'],
+                [/^Type:\s*/, () => '类型：'],
+                [/^Verified:\s*/, () => '验证状态：'],
+                [/^Game [Vv]ersion:\s*/, () => '游戏版本：'],
+                [/^Tags?:\s*/, () => '标签：'],
+            ],
+        },
+        {
+            /* 筛选面板的折叠组标题：实机 div.mod-border-theme-1 > div
+             *   > button.tw-w-full.tw-text-left.tw-p-4 > div.tw-justify-between > span.tw-font-medium
+             * （同级还有折叠箭头 svg；标题在 span 里，引擎 include 锚点认不到 span，故用结构定域）。
+             * 实页三组标题的真实字面：Approval Category / Type / Game Version（首轮 diff 审查修正：
+             * 第一组不是 Verified —— Verified 是 Approval Category 组里的一个**选项值**）。 */
+            pages: ['mods', 'game', 'collection'],
+            selector: 'div.mod-border-theme-1 > div > button.tw-w-full.tw-text-left.tw-p-4 ' +
+                '> div.tw-justify-between > span.tw-font-medium',
+            dict: {
+                'Approval Category': '批准类别',
+                'Type': '类型',
+                'Game Version': '游戏版本',
+            },
+        },
+        {
+            /* 验证状态选项：实机组内 label.mod-input--text-size > input + span，
+             * 取值 Verified / Approved / Sandbox。 */
+            pages: ['mods', 'game', 'collection'],
+            selector: 'div.mod-border-theme-1 label.mod-input--text-size span',
+            dict: {
+                'Verified': '已验证',
+                'Approved': '已批准',
+                'Sandbox': '沙盒',
+            },
+        },
+        {
+            /* 类型选项：同组 label.mod-button-transition > input + span，
+             * 取值 Cosmetic / Audio / Framework / Gameplay / QoL / Visual / Tools。
+             * Game Version 组用的是同一层 label，但文本是版本号（1.39.0 …），不在词表里，原样保留。
+             * 社区自由标签（Truck / Car / 4x4 / Vehicle Tweak …）不在词表内，落在同名结构也不翻。 */
+            pages: ['mods', 'game', 'collection'],
+            selector: 'div.mod-border-theme-1 label.mod-button-transition span',
+            dict: {
+                'Cosmetic': '外观',
+                'Audio': '音频',
+                'Framework': '框架',
+                'Gameplay': '玩法',
+                'QoL': '体验优化',
+                'Visual': '视觉',
+                'Tools': '工具',
+            },
+        },
+        {
+            /* 卡片分类徽标：实机在 a[href*="/m/"] 卡片锚点内
+             *   <button class="… tw-rounded-full tw-bg-dark-1 …"><p class="tw-line-clamp-1
+             *     tw-text-ellipsis">…</p></button>
+             * 卡片默认整棵保护（标题/作者/描述/评论都可能是同名文本），这里用 allow 只放行
+             * 这一层真实徽标结构。词表只收站方受控的 Type 枚举（与上面类型选项同译）。
+             * 首轮 diff 审查修正：受控类型徽标**目前只在 DRG 取证**（其它社区的同形结构里可能是
+             * 该社区自己的自由分类），因此再用「列表页型 + DRG 落点前缀」双重限定：
+             * pages:['mods'] 且 a[href^="/g/drg/m/"]。其它社区（如 /g/snowrunner/m/…）的同结构
+             * 同名文本一律保持原文（test/modio.test.mjs 有 SnowRunner 反例）。 */
+            pages: ['mods'],
+            selector: 'a[href^="/g/drg/m/"] button.tw-rounded-full.tw-bg-dark-1 ' +
+                '> p.tw-line-clamp-1.tw-text-ellipsis',
+            allow: 'a[href^="/g/drg/m/"] button.tw-rounded-full.tw-bg-dark-1',
+            dict: {
+                'Cosmetic': '外观',
+                'Audio': '音频',
+                'Framework': '框架',
+                'Gameplay': '玩法',
+                'QoL': '体验优化',
+                'Visual': '视觉',
+                'Tools': '工具',
+            },
+        },
+        {
+            /* 卡片溢出计数：实机 a[href*="/m/"] 内 div.tw-min-h-5.tw-justify-between
+             *   > div.tw-relative.tw-hidden > span.tw-text-right.tw-text-nowrap  ->  "+ 3 more"
+             * 站点两种写法都出现（"+ 3 more" 与 "+3 more"），同一条正则覆盖，数字原样。
+             * 同样只 allow 这一个真实节点：卡片标题恰好写 "+ 3 more" 时不翻。 */
+            pages: 'all',
+            selector: 'a[href*="/m/"] div.tw-min-h-5.tw-justify-between ' +
+                '> div.tw-relative.tw-hidden > span.tw-text-right.tw-text-nowrap',
+            allow: 'a[href*="/m/"] div.tw-min-h-5.tw-justify-between ' +
+                '> div.tw-relative.tw-hidden > span.tw-text-right.tw-text-nowrap',
+            patterns: [[/^\+\s*(\d+)\s+more$/i, '还有 $1 个']],
+        },
+        {
+            /* 卡片统计的悬停浮层（登录态实点取证）：实机结构
+             *   div.tw-relative                                   ← 触发器（祖父）
+             *     > div.tw-fixed.tw-pointer-events-none           ← 定位层
+             *       > div.tw-rounded.tw-shadow-md.tw-font-normal  ← 真气泡（无 role、无 title）
+             * 气泡里是站方固定标签：Total downloads / Today’s downloads（弯撇号 U+2019）/
+             * Filesize / Last updated / Notifications。浮层可能挂在卡片锚点内，因此保留 allow
+             * 穿透 a[href*="/m/"] 的默认保护；但只放行这一个气泡结构，卡片标题/作者/描述/评论
+             * 与自由标签照旧不动。
+             * 主题色类（tw-bg-primary / tw-text-primary-text）**不进选择器**：换主题时不至于失配。
+             * 直撇号与弯撇号两种形态都登记（同一站点两种都出现过）。 */
+            pages: 'all',
+            selector: 'div.tw-relative > div.tw-fixed.tw-pointer-events-none ' +
+                '> div.tw-rounded.tw-shadow-md.tw-font-normal',
+            allow: 'div.tw-relative > div.tw-fixed.tw-pointer-events-none ' +
+                '> div.tw-rounded.tw-shadow-md.tw-font-normal',
+            dict: {
+                'Total downloads': '总下载量',
+                "Today's downloads": '今日下载量',
+                'Today\u2019s downloads': '今日下载量',
+                'Filesize': '文件大小',
+                'Last updated': '最后更新',
+                'Notifications': '通知',
+                /* 聊天入口按钮的悬停提示与统计气泡同一套结构，只是主题色类换成
+                 * tw-bg-primary-hover / tw-text-primary-hover-text；选择器不限定主题色，因此同一条规则覆盖。 */
+                'Chat': '聊天',
+            },
+        },
+        {
+            /* 聊天抽屉标题（登录态实点取证）：实机
+             *   div[role=menu] > div.mod-text-theme > div.tw-h-14.tw-flex.tw-justify-between
+             *     > h6.tw-font-bold.tw-text-h6   ->  "Chat"
+             * 只认这一条标题链：抽屉里的消息预览同样可能叫 Chat（站内其它 UGC 一样走
+             * .mod-content 渲染），不能按抽屉根整棵翻。h6 不在站点 ignore（只忽略 h1-h3），
+             * 因此本条不需要 allow。 */
+            pages: 'all',
+            selector: MODIO_CHAT_DRAWER + ' div.mod-text-theme > div.tw-h-14.tw-flex.tw-justify-between ' +
+                '> h6.tw-font-bold.tw-text-h6',
+            dict: { 'Chat': '聊天' },
+        },
+        {
+            /* 聊天抽屉空态：实机 div[role=menu] 内
+             *   div.mod-text-theme > div.mod-util-scrollbar.tw-overflow-y-auto.mod-input--text-size
+             *     > div.tw-px-4.tw-space-x-2.tw-text-xs > span   ->  "You do not have any messages"
+             * 只认这条链，不按部分类名或 role=menu 整棵翻。 */
+            pages: 'all',
+            selector: MODIO_CHAT_DRAWER + ' div.mod-text-theme > div.mod-util-scrollbar' +
+                '.tw-overflow-y-auto.mod-input--text-size > div.tw-px-4.tw-space-x-2.tw-text-xs > span',
+            dict: { 'You do not have any messages': '你没有任何消息' },
+        },
+        {
+            /* Add 菜单（登录态实点取证）：body 直属浮层
+             *   <div class="tw-fixed tw-flex tw-flex-col tw-text-left tw-bg-dark-1
+             *               mod-global--border-radius tw-shadow-lg tw-z-40">
+             *     <button class="mod-btn tw-text-white">Mod</button>          ← 三个按钮都没有 role
+             *     <button class="mod-btn tw-text-white">Guide</button>
+             *     <button class="mod-btn tw-text-white">Collection</button>
+             *   </div>
+             * 只改按钮里的文本节点：按钮元素、class、点击行为一个字节不动。
+             * 选择器钉浮层的完整类名组合，不用「含 dropdown / chat 之类的部分类名」宽泛写法。 */
+            pages: 'all',
+            selector: 'div.tw-fixed.tw-flex.tw-flex-col.tw-text-left.tw-bg-dark-1' +
+                '.mod-global--border-radius.tw-shadow-lg.tw-z-40 > button.mod-btn.tw-text-white',
+            dict: {
+                'Mod': '模组',
+                'Guide': '指南',
+                'Collection': '合集',
+            },
+        },
+        {
+            /* 公司 / 法务链接标签：**在左轨底部的导航抽屉里，不是页脚**（v1.0.15 宽屏实页复验：
+             * 1510x950 视口下 https://mod.io/g/drg/m 点左轨底部按钮弹出 role=menu 浮层，实取 DOM）：
+             *   div[role="menu"].tw-fixed.tw-bg-dark-3
+             *     > div.mod-util-scrollbar.mod-text-theme.tw-overflow-x-hidden
+             *       > ul.tw-w-full.tw-font-medium.tw-space-y-3
+             *         > li > p.tw-uppercase.tw-font-normal      ← 分组标题（DOM 文本 Company / Studios，CSS 大写）
+             *         > li > a.mod-button-transition            ← 链接标签（文本在内联 span 里）
+             * 实测链接落点：Add your game /g/add/、Terms /terms、Acceptable Use /aup、Privacy /privacy、
+             * Refund /refund、Monetization /monetization、Bug Bounty /bugbounty、Trademarks /trademarks、
+             * DMCA /report/dmca。Newsletter 只有截图、DOM 未取到独立节点，按同一容器的词表一并覆盖。
+             * 只取这条链上的 `p` 与 `a`（不是整个 menu）：抽屉里的其它区块/消息不在本规则内。
+             * 文本节点在内联 span 上也能命中 —— lookupScoped 走 `el.closest(selector)`，`a` 是祖先即算。
+             * 页脚规则保留（`footer` 元素 + `mod-footer` 类兜底），其它页型仍按页脚翻。
+             */
+            pages: 'all',
+            selector: 'footer, [class*="mod-footer"], ' +
+                'div[role="menu"].tw-fixed.tw-bg-dark-3 > div.mod-util-scrollbar.mod-text-theme' +
+                '.tw-overflow-x-hidden > ul.tw-w-full.tw-font-medium.tw-space-y-3 > li > p.tw-uppercase' +
+                '.tw-font-normal, ' +
+                'div[role="menu"].tw-fixed.tw-bg-dark-3 > div.mod-util-scrollbar.mod-text-theme' +
+                '.tw-overflow-x-hidden > ul.tw-w-full.tw-font-medium.tw-space-y-3 > li > a.mod-button-transition',
+            dict: {
+                'COMPANY': '公司',
+                'Company': '公司',
+                'STUDIOS': '工作室',
+                'Studios': '工作室',
+                'Newsletter': '订阅通讯',
+                'Add your game': '添加你的游戏',
+                'Terms': '条款',
+                'Acceptable Use': '可接受使用',
+                'Privacy': '隐私',
+                'Refund': '退款',
+                'Monetization': '变现',
+                'Bug Bounty': '漏洞赏金',
+                'Trademarks': '商标',
+                /* DMCA 是法务缩写，保持原文（与页脚断言一致），只登记落点，不进词表 */
             },
         },
         /* ---------------- docs.mod.io（Docusaurus 文档站） ----------------

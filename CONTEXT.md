@@ -4,7 +4,7 @@
 
 **词条（entry）** —— 一条 `英文原文 → 中文译文` 映射。原文必须是站点 DOM 里真实出现过的完整文本，取自 `docs/evidence/` 的快照。
 
-**页型（page）** —— 站点内部的界面类别，由 URL 判定。Thunderstore 有 `home` / `communities` / `community` / `author` / `package` / `upload`；Nexus Mods 有 `home` / `games` / `game` / `browse` / `mod` / `collection` / `media` / `news` / `forums` / `support` / `account`。词条按页型分组，另外有一组 `global` 全站生效。
+**页型（page）** —— 站点内部的界面类别，由 URL 判定。Thunderstore 有 `home` / `communities` / `community` / `author` / `package` / `upload`；Nexus Mods 有 `home` / `games` / `game` / `browse` / `mod` / `collection` / `media` / `news` / `forums` / `support` / `account`；mod.io 有 `home` / `games` / `game` / `mods` / `mod` / `collection` / `docs`（合集页 `collection` 与游戏内模组列表 `mods` 的 `alias` 到 `game`，接口与静态资源走 `asset` 跳过页型）。词条按页型分组，另外有一组 `global` 全站生效。
 
 **界面元素（UI element）** —— 站点提供的、与内容无关的文案：导航、按钮、筛选器、分类枚举、语言枚举、排序项、统计标签、面包屑、提示语。
 
@@ -43,11 +43,15 @@ mod.io 门户与游戏页三组原生 `<select>` 里的上线时间（`Last week
 它们是界面词，可以翻；但**同一条控件里的平台项**（Windows / PlayStation 5 / Nintendo Switch /
 Oculus）是品牌或系统名，按品牌保留原文。`option` 的 `value` 属性属于站点逻辑，一个字节都不动。
 
+**固定键值（fixed key value）** —— 站方界面文案，或经证据确认属于**受控筛选值**的原文：它可以是纯固定文本，也可以承载固定模板里的可变片段（数字、快捷键、已选筛选值）——模板词与结构固定，片段原样保留（`Search games (Ctrl+K)` 里的 `Ctrl+K`、`Total downloads 9.5M` 里的 `9.5M`、`Title: <用户输入>` 里的值）。判据是**模板与键稳定**：换任何一个模组、任何一次访问，模板词与结构不变，只有被模板承认的可变片段（数字、计数、快捷键、已选筛选值）随页面变化，且这些片段一律按原文原样保留——**不是**「整串一字不变」。站点用于功能逻辑的值（`option` 的 `value`、`href`、脚本标识、表单提交值）不属于固定键值，一个字节都不动。
+
 **自由标签（free tag）** —— 由某个社区/作者自己维护、跨社区不成立的标签值：
 SnowRunner 卡片上的 `Truck` / `Car` / `4x4` / `Vehicle Tweak` / `Vehicle New`。
 它们与**受控筛选值**在 DOM 上可能长得一模一样（同样在 `<button><p>` 里、同样带筛选语义），
 区别只在来源：站点没有把它们写进任何 i18n 词表、换一个游戏就不存在。因此自由标签一律不翻，
 而且卡片整棵锚点默认忽略 —— 标题、标签、作者三类用户文本共用同一层保护。
+
+**推广邀请（promotional invitation）** —— 站方为转化**单独放置**的广告块：会员试用邀请（Nexus 页脚的 Premium 试用块）与联盟购买入口（Steam 联盟推广）。判据是「单独成块 + 指向站外购买/试用落点」，与站内导航、Cookie 选择、功能按钮区分；它只作为**广告净化**的目标存在，开关可逆（关闭净化即逐条还原，不删节点）。账号管理、到期/续费、取消订阅与真实下载入口属于账号与下载功能，不隐藏；Nexus 页面上的 Vortex 介绍是站方功能说明，留在页面上，不当广告处理。
 
 **样本覆盖率（sample coverage）** —— 两种口径，不要混用：
 ① `npm run coverage` 的静态口径：`docs/evidence/*.txt` 快照里的行被词条/正则命中的比例（现为 8 份全 100%）；

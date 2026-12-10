@@ -186,6 +186,123 @@ function nxFooterPremiumBlock(el) {
     return rest === '';
 }
 
+
+/* ---- Nexus Steam 联盟卡（v1.0.15，真实 DOM 2026-12）----
+ *   <section class="flex flex-col flex-wrap justify-between …">
+ *     <div class="flex flex-col gap-2 rounded-sm bg-surface-translucent-low backdrop-blur-xs">
+ *       <div class="flex items-center gap-2">
+ *         <a class="nxm-button nxm-button-secondary-filled-strong"
+ *            href="https://www.instant-gaming.com/en/9575-buy-helldivers-2-pc-game-steam-europe-and-us-and-canada/">
+ *           <span>Buy now</span></a>
+ *       </div>
+ *       <p>Affiliate link</p>
+ *     </div>
+ *   </section>
+ * 三项同时成立才隐藏整张卡（只标记这一块 DIV，节点不删，关闭即还原）：
+ *   ① 结构：DIV 带 bg-surface-translucent-low，祖先 section 同时带 flex-wrap 与 justify-between；
+ *   ② 落点：卡内有 a.nxm-button[href]，是 https + instant-gaming.com（或其子域）+
+ *      "/<语言>/<商品号>-buy-…" 商品页（实测 Helldivers 2 那条真实 URL 满足该形态）；
+ *   ③ 联盟标志：卡内文本含 Affiliate link / 联盟链接（中英双态，汉化开关任意状态都命中）。
+ * Vortex 卡（同一段的另一张卡）没有即时游戏落点，因此不隐藏；
+ * 账号菜单、下载选项、模组正文一律不动。 */
+const NX_STEAM_CARD_SELECTOR = 'section[class~="flex-wrap"] div[class~="bg-surface-translucent-low"]';
+/* 联盟标志是卡内**独立的** <p>Affiliate link</p>（汉化后为「联盟链接」）：
+ * 只认整段精确文本，避免卡里任意句子提到 affiliate 就被判成联盟卡。 */
+const NX_STEAM_AFFILIATE_LABELS = ['affiliate link', '联盟链接'];
+const NX_STEAM_PRODUCT_PATH = /^\/[a-z]{2}\/\d+-buy-/i;
+/* 实测组件类：rounded-sm + backdrop-blur-xs 是这张卡的固定组合，
+ * 与 bg-surface-translucent-low 一起才构成候选外壳。 */
+const NX_STEAM_CARD_CLASSES = ['bg-surface-translucent-low', 'rounded-sm', 'backdrop-blur-xs'];
+
+function nxSteamBuyHref(href) {
+    if (!href) return false;
+    let u = null;
+    try { u = new URL(href, location.href); } catch (e) { return false; }
+    if (u.protocol !== 'https:') return false;
+    /* 实测落点就是 www.instant-gaming.com 这一台主机；子域/近似域名（evil-instant-gaming.com、
+     * shop.instant-gaming.com 之类）一律不算官方落点。 */
+    if (String(u.hostname || '').toLowerCase() !== 'www.instant-gaming.com') return false;
+    return NX_STEAM_PRODUCT_PATH.test(u.pathname);
+}
+
+function nxSteamAffiliateCard(el) {
+    if (!el || el.tagName !== 'DIV' || !el.classList) return false;
+    for (const cls of NX_STEAM_CARD_CLASSES) {
+        if (!el.classList.contains(cls)) return false;
+    }
+    let section = null;
+    try { section = el.closest('section'); } catch (e) { return false; }
+    if (!section || !section.classList) return false;
+    if (!section.classList.contains('flex-wrap') || !section.classList.contains('justify-between')) return false;
+    let links = [];
+    try { links = el.querySelectorAll('a.nxm-button[href]'); } catch (e) { return false; }
+    let buy = false;
+    for (const a of links) {
+        if (nxSteamBuyHref(a.getAttribute('href'))) { buy = true; break; }
+    }
+    if (!buy) return false;
+    /* 联盟标志必须是卡内某个 <p> 的整段文本（精确匹配），不接受「文本里含这个词」。 */
+    let paragraphs = [];
+    try { paragraphs = el.querySelectorAll('p'); } catch (e) { return false; }
+    for (const p of paragraphs) {
+        if (NX_STEAM_AFFILIATE_LABELS.indexOf(nxCleanText(p).toLowerCase()) !== -1) return true;
+    }
+    return false;
+}
+
+/* ---- Nexus Premium 大图卡（v1.0.15，真实 DOM 2026-12）----
+ *   <section class="flex items-center justify-center">
+ *     <div class="w-full space-y-8 rounded-lg border border-premium-moderate bg-center p-6">
+ *       <div class="flex flex-col items-start gap-6">
+ *         <div class="flex flex-col gap-y-3">
+ *           <div class="flex flex-col gap-y-2">
+ *             <p class="text-body-xl text-translucent-moderate">Try Premium free to …</p>
+ *       … CTA: <a class="nxm-button …" href="https://users.nexusmods.com/account/billing/premium">
+ *                <span>Start free trial</span></a>
+ * 判定逐条：
+ *   ① 结构：DIV 带 border-premium-moderate，祖先 section 同时带 items-center 与 justify-center；
+ *   ② 落点：卡内有 a[href] 指向官方账单会员页（https + users.nexusmods.com + 精确 pathname），
+ *      且该 CTA 可见文案是 Start free trial / 开始免费试用；
+ *   ③ 文案：卡内含实测营销句（Try Premium free to… / Get fast downloads with premium，中英双态）。
+ * 旧窄条（div.bg-premium-weak）与页脚试用邀请块各有既有规则，互不替代；
+ * 试用取消/到期与功能性下载控件不在卡内，不被标记。 */
+const NX_PREMIUM_HERO_SELECTOR = 'section[class~="justify-center"] div[class~="border-premium-moderate"]';
+/* CTA 标签中英双态：英文原文 + 本站词库里的两种译法（browse 页 Start free trial → 免费试用，
+ * 实页部分位置已显示「开始免费试用」）。汉化开启后判定仍要成立。 */
+const NX_PREMIUM_HERO_LABELS = ['start free trial', '开始免费试用', '免费试用'];
+const NX_PREMIUM_HERO_TEXTS = [
+    'try premium free to',
+    'get fast downloads with premium',
+    'get fast downloads with',
+    '免费试用 premium',
+    '开通会员',
+];
+
+function nxPremiumHeroCard(el) {
+    if (!el || el.tagName !== 'DIV' || !el.classList) return false;
+    if (!el.classList.contains('border-premium-moderate')) return false;
+    let section = null;
+    try { section = el.closest('section'); } catch (e) { return false; }
+    if (!section || !section.classList) return false;
+    if (!section.classList.contains('items-center') || !section.classList.contains('justify-center')) return false;
+    let links = [];
+    try { links = el.querySelectorAll('a[href]'); } catch (e) { return false; }
+    let cta = false;
+    for (const a of links) {
+        if (!nxBillingPremiumHref(a.getAttribute('href'))) continue;
+        const label = nxCleanText(a).toLowerCase();
+        if (NX_PREMIUM_HERO_LABELS.indexOf(label) === -1) continue;
+        cta = true;
+        break;
+    }
+    if (!cta) return false;
+    const text = nxCleanText(el).toLowerCase();
+    for (const t of NX_PREMIUM_HERO_TEXTS) {
+        if (text.indexOf(t) !== -1) return true;
+    }
+    return false;
+}
+
 /* ---- Thunderstore ----
  * 取证：GTFO 社区页 /c/gtfo/
  *   · .ad-container[data-cid^="nimbus-v2-"] —— NitroPay 广告位（React 渲染，禁止删除）
@@ -294,6 +411,10 @@ const CLEANUP_RULES = {
         guarded: [
             { selector: NX_PREMIUM_SHELL_SELECTOR, require: nxPremiumPromoShell, why: 'premium-promo-shell' },
             { selector: NX_FOOTER_PREMIUM_SHELL_SELECTOR, require: nxFooterPremiumBlock, why: 'footer-premium-block' },
+            /* 两张实测营销卡：Steam 联盟卡（购买落点 + 联盟标志）与 Premium 大图卡（官方账单落点 + 试用文案）。
+             * 都走 guarded：CSS 只隐藏打上标记的节点，判定不通过的候选一个字节都不动。 */
+            { selector: NX_STEAM_CARD_SELECTOR, require: nxSteamAffiliateCard, why: 'steam-affiliate-card' },
+            { selector: NX_PREMIUM_HERO_SELECTOR, require: nxPremiumHeroCard, why: 'premium-hero-card' },
         ],
         banners: [],
     },
