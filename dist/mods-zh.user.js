@@ -2,7 +2,7 @@
 // @name         模组站工具箱
 // @name:en      Mod Site Toolbox
 // @namespace    https://github.com/hawchou1995/mods-zh
-// @version      1.0.15
+// @version      1.0.16
 // @description  中文化 Thunderstore、Nexus Mods 与 mod.io 的界面元素：导航、按钮、筛选器、分类、语言、排序、下载区、面包屑、相对时间与日期。含可独立开关的广告净化与广告拦截检测兼容（不伪造 Premium、不改下载地址）。不翻译模组名称、作者、描述与评论。问题反馈：https://qingju.me/
 // @description:en  Localize Thunderstore, Nexus Mods and mod.io UI into Simplified Chinese. Includes separately switchable ad cleanup and adblock-detection compatibility (no fake Premium, no download URL changes, no speed promise). Mod names, authors and descriptions stay untranslated. Feedback: https://qingju.me/
 // @author       hawchou1995
@@ -35,7 +35,7 @@
 (function () {
     'use strict';
 
-    const VERSION = "1.0.15";
+    const VERSION = "1.0.16";
 
 /* =============================================================================
  * _registry.js —— 站点注册表
@@ -702,8 +702,8 @@ SITES.push({
              * <span class="empty-state__title">It's empty in here</span>
              * <span class="empty-state__message">Team <名称> hasn't uploaded any mods …</span>
              * 团队名走 patterns 的完整锚定规则，只换模板文字。 */
-            'No results': '没有结果',
-            'No results found': '没有找到结果',
+            'No results': '未找到结果',
+            'No results found': '未找到结果',
             "It's empty in here": '空空如也',
             'Be the first to upload a mod!': '成为第一个上传模组的人！',
             'Make sure all keywords are spelled correctly or try different search parameters.':
@@ -1104,10 +1104,14 @@ SITES.push({
             },
         },
         {
-            /* legacy 版触发器没有 .package-listing__management 外壳，自带 aria-label="Manage Package"：
-             * 用它自身做锚点翻 aria-label（只有这一个元素命中，别处同名 aria-label 也是同一个按钮）。 */
+            /* legacy 版触发器没有 .package-listing__management 外壳，自带 aria-label="Manage Package"。
+             * 锚点必须写**双态**（code review N8）：这条规则的锚点本身就是被翻译的属性，
+             * 一旦 aria-label 先被改成「管理模组」，`[aria-label="Manage Package"]` 就不再命中，
+             * 同一颗按钮里的可见文本 ` Manage Package` 会永久留在英文
+             * （增量扫描 scanRoot(button) 时属性通道先跑，顺序恰好触发）。
+             * 双态写法与 INCLUDE_TARGETS 的既有口径一致，重扫/开关往返都稳定。 */
             pages: ['package'],
-            selector: '[aria-label="Manage Package"]',
+            selector: '[aria-label="Manage Package"], [aria-label="管理模组"]',
             dict: { 'Manage Package': '管理模组' },
         },
         /* 已弃用提示条：<div class="alert alert--variant--warning"><span class="alert__content">…</span></div>
@@ -1361,7 +1365,7 @@ const NX_NAV_VOCAB = Object.freeze({
     'Upload video': '上传视频',
     'Supporter images': '支持者图片',
     'Recently added': '最近添加',
-    'All mods': '所有模组',
+    'All mods': '全部模组',
     'All collections': '所有合集',
     'All games': '所有游戏',
     'All news': '所有新闻',
@@ -1393,10 +1397,15 @@ const NX_SORT_VOCAB = Object.freeze({
     'Last Updated': '最后更新',
     'Mod Name': '模组名称',
     'File Size': '文件大小',
-    'Last Comment': '最后评论',
+    'Last Comment': '最新评论',
     'Total Downloads': '总下载量',
     'Endorsements': '认可数',
     'Trending': '热门趋势',
+    /* 排序方向按钮（data-e2eid="select-sort-direction"）的当前值：
+     * 真机 nx-browse.html 该按钮内 span 文本 = Descending（第三方翻译插件渲染成「降序」），
+     * 词表原先只有排序键、没有方向值，按钮当前值一直显示英文。 */
+    'Ascending': '升序',
+    'Descending': '降序',
 });
 
 /* ---- 2026-12 内容偏好面板与营销卡词表（v1.0.15）----
@@ -1434,7 +1443,7 @@ const NX_CONTENT_PREF_ZH = Object.freeze({
         'AI 生成了大部分代码、界面、语音、对话、翻译、音乐或其他资产。',
     'AI Assisted': 'AI 辅助',
     'Developer-led code, content, or mod assets, with limited AI involvement, AI texture upscaling, AI audio upscaling/cleaning, AI concept art not in final mod content.':
-        '由开发者主导的代码、内容或模组资产，AI 参与有限：AI 材质放大、AI 音频放大 / 清理、未进入最终模组内容的 AI 概念图。',
+        '由开发者主导的代码、内容或模组资产，AI 参与有限：AI 贴图放大、AI 音频放大 / 清理、未进入最终模组内容的 AI 概念图。',
     'AI Media': 'AI 媒体',
     'AI promotional art, thumbnails, videos, mod page descriptions or media outside of the mod content in-game.':
         '模组内容之外的 AI 宣传图、缩略图、视频、模组页描述或媒体。',
@@ -1460,13 +1469,13 @@ const NX_CATEGORY_VOCAB = Object.freeze({
     'NPC': 'NPC 角色',
     'Overhauls': '大修',
     'Skills': '技能',
-    'Textures': '材质',
+    'Textures': '贴图',
     'User Interface': '用户界面',
     'Weapons': '武器',
     'Miscellaneous': '杂项',
     'Immersion': '沉浸感',
     'Buildings': '建筑',
-    'Models and Textures': '模型与材质',
+    'Models and Textures': '模型与贴图',
     'Utilities': '实用工具',
     'Vehicles': '载具',
     'Cheats': '作弊',
@@ -1484,6 +1493,128 @@ const NX_CATEGORY_VOCAB = Object.freeze({
     'Player': '玩家',
     'Characters': '角色',
     'Companions': '同伴',
+
+    /* ---------------- 2026-12 分类树 / 枚举下拉全量补齐（v1.0.16） ----------------
+     * 取证：docs/evidence/nexus-v116-probe.md §1（登录态 https://www.nexusmods.com/games/escapefromduckov/mods）。
+     * 实页结构：分类名与计数是**两个相邻 span**（名称在 span.truncate，计数在 span.text-neutral-subdued），
+     *   <label><p class="text-body-md flex gap-x-1">
+     *     <span class="truncate text-neutral-moderate …">Quality of life</span>
+     *     <span class="text-neutral-subdued">(12)</span></p></label>
+     * 因此逐名称精确命中即可（计数节点是纯数字，一位不动）；v1.0.15 的
+     * `^(.+) \(([\d,]+)\)$` 计数正则只对「名称+计数同一文本节点」的旧形态有效，保留作兼容。
+     * 下面这批同时用于分类树（[data-e2eid="category-filter"]）、卡片分类元数据（mod-tile-category）
+     * 与枚举下拉：一半来自用户截图的筛选树全量 15 项，一半来自 Nexus 官方分类枚举（各社区共用）。
+     * 大小写两种写法都登记（侧栏是 Quality of life，截图下拉是 Quality of Life）。 */
+    'Quality of life': '体验优化',
+    'Quality of Life': '体验优化',
+    'Quality Of Life': '体验优化',
+    'Character Preset': '角色预设',
+    'Character Presets': '角色预设',
+    'Utilities for Players': '玩家实用工具',
+    'Visual Effects/Particles': '视觉效果 / 粒子',
+    'Visual Effects': '视觉效果',
+    'Particles': '粒子',
+    'Lighting': '光照',
+    'AI Assisted': 'AI 辅助',
+    'AI Media': 'AI 媒体',
+    'AI-Generated Content': 'AI 生成内容',
+    'AI-Generated': 'AI 生成',
+    'Pornographic': '色情内容',
+    'Sexualised': '性化内容',
+    'Sexualized': '性化内容',
+    'Cheating': '作弊',
+    'Translation': '翻译',
+    'Translations': '翻译',
+    'Performance Optimization': '性能优化',
+    'Armor': '护甲',
+    'Armour - Shields': '护甲 - 盾牌',
+    'Weapons and Armour': '武器与护甲',
+    'Body, Face, and Hair': '身体、面部与头发',
+    'Clothing and Accessories': '服装与饰品',
+    'Bug Fixes': '缺陷修复',
+    'Cities, Towns, Villages, and Hamlets': '城市、城镇、村庄与村落',
+    'Collectables, Treasure Hunts, and Puzzles': '收集品、寻宝与解谜',
+    'Creatures and Mounts': '生物与坐骑',
+    'Dungeons': '地牢',
+    'Environmental': '环境',
+    'Followers & Companions': '随从与同伴',
+    'Followers & Companions - Creatures': '随从与同伴 - 生物',
+    'Guilds/Factions': '公会 / 派系',
+    'Items and Objects - Player': '物品与物件 - 玩家',
+    'Items and Objects - World': '物品与物件 - 世界',
+    'Locations - New': '地点 - 新增',
+    'Locations - Vanilla': '地点 - 原版',
+    'Magic - Gameplay': '魔法 - 玩法',
+    'Magic - Spells & Enchantments': '魔法 - 法术与附魔',
+    'Modders Resources': '模组作者资源',
+    'Patches': '补丁',
+    'Player homes': '玩家住宅',
+    'Presets - ENB and ReShade': '预设 - ENB 与 ReShade',
+    'ENB Presets': 'ENB 预设',
+    'Quests and Adventures': '任务与冒险',
+    'Races, Classes, and Birthsigns': '种族、职业与星座',
+    'Save Games': '存档',
+    'Shouts': '龙吼',
+    'Skills and Leveling': '技能与升级',
+    'Visuals and Graphics': '视觉与画面',
+    'Interface': '界面',
+    'Fonts': '字体',
+    'Music': '音乐',
+    'Sounds': '音效',
+    'Scripts': '脚本',
+    'Libraries': '库',
+    'Balance': '平衡',
+    'Economy': '经济',
+    'Enemies': '敌人',
+    'Bosses': '首领',
+    'Difficulty': '难度',
+    'Camera': '视角',
+    'Weather': '天气',
+    'Water': '水体',
+    'Sky': '天空',
+    'Grass': '草地',
+    'Foliage': '植被',
+    'Landscapes': '地貌',
+    'Interiors': '室内',
+    'New Lands': '新地域',
+    'Character Customization': '角色定制',
+    'Gear and Equipment': '装备与器具',
+    'Food and Drink': '食物与饮品',
+    'Alchemy Ingredients': '炼金材料',
+    'Craftable Items': '可制作物品',
+    'Furniture': '家具',
+    'Lighting and Shaders': '光照与着色器',
+    'Post-Processing': '后期处理',
+    'Textures and Materials': '贴图与材质',
+    'Animations and Behaviors': '动画与行为',
+    'Physics': '物理',
+    'Sound Effects': '音效',
+    'Voice Acting': '配音',
+});
+
+/* ---- 2026 策展标签枚举（v1.0.16）----
+ * 依据：用户截图的分类树 / Include 下拉（登录态）列出的 15 项固定英文标签，
+ * 与 Nexus 2026 版给每个模组标注的策展标签一致（分类树里同一批名称也会被勾选）。
+ * 登录态取页时该下拉处于收起状态（面板 id 随机），本轮没有取到稳定的面板元素，
+ * 因此这 15 条只在**语义容器**（[role="listbox"] / headlessui 组合框面板）里生效，
+ * 不进全局词库：模组标题、描述、作者与自由标签不在这些容器内，保持原文。 */
+const NX_TAG_VOCAB = Object.freeze({
+    'AI Assisted': 'AI 辅助',
+    'AI Media': 'AI 媒体',
+    'AI-Generated Content': 'AI 生成内容',
+    'Character Preset': '角色预设',
+    'Cheating': '作弊',
+    'Gameplay': '玩法',
+    'Lighting': '光照',
+    'Performance Optimization': '性能优化',
+    'Pornographic': '色情内容',
+    'Quality of Life': '体验优化',
+    'Quality of life': '体验优化',
+    'Sexualised': '性化内容',
+    'Translation': '翻译',
+    'User Interface': '用户界面',
+    'Utilities for Players': '玩家实用工具',
+    'Visual Effects/Particles': '视觉效果 / 粒子',
 });
 
 /* 语言筛选（browse 页 Language 组）。只翻语言枚举；模组里写的同名词不受影响。 */
@@ -1494,7 +1625,7 @@ const NX_LANGUAGE_VOCAB = Object.freeze({
     'Hebrew': '希伯来语',
     'Romanian': '罗马尼亚语',
     'Vietnamese': '越南语',
-    'Indonesian': '印度尼西亚语',
+    'Indonesian': '印尼语',
     'Ukrainian': '乌克兰语',
     'Turkish': '土耳其语',
     'Arabic': '阿拉伯语',
@@ -1685,7 +1816,7 @@ SITES.push({
             'All games': '所有游戏',
             'Recently added': '最近添加',
             'Your favourited games will be displayed here': '你收藏的游戏会显示在这里',
-            'All mods': '所有模组',
+            'All mods': '全部模组',
             'New': '最新',
             'Trending': '热门趋势',
             'Most endorsed': '认可最多',
@@ -1705,7 +1836,7 @@ SITES.push({
             'Interviews': '访谈',
             'Help': '帮助',
             'Contact': '联系我们',
-            'Give feedback': '反馈建议',
+            'Give feedback': '提交反馈',
             'FAQ': '常见问题',
             'API': 'API',
             'Game guides': '游戏指南',
@@ -1815,7 +1946,7 @@ SITES.push({
             'My games': '我的游戏',
             'Tracking Centre': '追踪中心',
             'Tracking centre': '追踪中心',
-            'Download history': '下载历史记录',
+            'Download history': '下载历史',
             'My content': '我的内容',
             'Add game': '添加游戏',
             'Hot Collections': '热门合集',
@@ -2076,6 +2207,9 @@ SITES.push({
             'Downloads': '下载量',
             'Start free trial': '免费试用',
             'Display': '显示',
+            /* v1.0.16：筛选面板标签组的单数写法（实页两种写法都出现过，见 scoped 规则的 Includes/Excludes） */
+            'Include': '包含',
+            'Exclude': '排除',
 
             /* 语言枚举 */
             'Afrikaans': '南非荷兰语',
@@ -2357,6 +2491,22 @@ SITES.push({
             exclude: '[data-e2eid^="remove-filter-"]',
         },
         {
+            /* ---- 排序 / 显示密度控件的**当前值**（v1.0.16，登录态实页取证）----
+             * 取证：docs/evidence/nexus-v116-probe.md §2（真实 DOM）：
+             *   <button aria-label="排序依据" data-e2eid="select-sort-by" id="headlessui-listbox-button-_r_c2_"
+             *           aria-haspopup="listbox"><span class="text-body-lg sm:text-body-md grow truncate text-left">
+             *     Last Updated</span>…</button>
+             * 触发按钮**不在** [id^="headlessui-listbox-options"] 面板里（面板只在展开时挂出），
+             * 所以 v1.0.15 的两条 listbox 规则盖不到按钮上的当前值，一直显示英文。
+             * 锚点取站点自己的 data-e2eid（select-sort-by / select-sort-direction / select-display）：
+             * 它们是站方固定控件标识、不是文案，汉化不改写属性值，重扫不失配。
+             * 词表 = 排序枚举（NX_SORT_VOCAB）+ 显示密度枚举；正文与卡片不在这些控件里。 */
+            pages: 'all',
+            selector: '[data-e2eid="select-sort-by"], [data-e2eid="select-sort-direction"], ' +
+                '[data-e2eid="select-display"]',
+            dict: Object.assign({ 'Standard': '标准', 'Compact': '紧凑', 'List': '列表' }, NX_SORT_VOCAB),
+        },
+        {
             pages: ['browse'],
             selector: '[id^="headlessui-popover-panel"]',
             dict: {
@@ -2378,7 +2528,9 @@ SITES.push({
         {
             pages: ['browse'],
             selector: '[data-e2eid^="remove-filter-"], [data-e2eid="remove-all-filters"]',
-            dict: { 'Clear all': '全部清除', 'Remove filter for': '移除筛选' },
+            /* v1.0.16：已选标签 chip 显示的就是上面那批策展标签名，因此把 NX_TAG_VOCAB 并进来
+             * （只精确命中文档化的 15 条；chip 里的用户输入仍由上面的 rawPatterns 逐字节保留）。 */
+            dict: Object.assign({ 'Clear all': '全部清除', 'Remove filter for': '移除筛选' }, NX_TAG_VOCAB),
             patterns: [[/^Time range: (.+)$/, nxTimeRangeChip]],
             // "Title: <用户输入>"：按原始文本匹配，冒号后的值一位不动
             rawPatterns: [[/^(Title|Description|Author|Uploader): ([\s\S]*)$/, nxSearchChipLabel]],
@@ -2407,9 +2559,22 @@ SITES.push({
             pages: ['browse'],
             selector: '[id^="headlessui-listbox-options"] div[class~="md:block"]',
             dict: {
+                /* v1.0.15 的旧字面（保留兼容） */
                 'Learn more': '了解更多',
                 'with premium': '高级会员权益',
                 'Browse more results for mods, collections and media everywhere.': '随处浏览更多模组、合集与媒体结果。',
+                /* v1.0.16 实页真实字面（docs/evidence/nexus-v116-probe.md §3）：
+                 *   <p><span>Get more</span><span class="block text-premium-strong">with Premium</span></p>
+                 *   <p>View more results for mods,<br> collections and media everywhere.</p>
+                 *   <a href="https://www.nexusmods.com/premium"><span>Go Premium</span></a>
+                 * 「Get more」与「with Premium」是两个 span；说明句被 <br> 拆成两个文本节点，
+                 * 逐节点精确登记（引擎按归一化文本查表，前后空白由引擎原样补回）；
+                 * Go Premium 只改 span 文本，<a> 元素与 /premium 落点一位不动。 */
+                'Get more': '获取更多',
+                'with Premium': '高级会员权益',
+                'Go Premium': '开通会员',
+                'View more results for mods,': '随处查看更多模组、',
+                'collections and media everywhere.': '合集与媒体结果。',
             },
         },
         {
@@ -2599,6 +2764,33 @@ SITES.push({
                 'Total number of downloads, updates every 15 minutes.': '下载总次数，每 15 分钟更新一次。',
                 'Total number of downloads, updates every 15 minutes': '下载总次数，每 15 分钟更新一次',
             },
+        },
+        {
+            /* ---- 标签 / 分类枚举下拉（v1.0.16）----
+             * 依据：用户截图的 Include 下拉里 15 项全是英文（登录态），名称与 NX_TAG_VOCAB 一致；
+             * 登录态取页时该下拉处于收起状态、面板 id 随机，本轮没有取到稳定的面板锚点。
+             * 因此按**语义容器**定域：[role="listbox"]（HeadlessUI 下拉/组合框的通用语义）与
+             * [id^="headlessui-combobox-options"]（标签 Include 组合框面板）。
+             * 词表只收那 15 条策展标签的完整名称；正文、模组名、作者名不在这些容器里，保持原文。
+             * 页型收窄（code review N1）：`pages: 'all'` 会让 mod 页/个人页上的任意 listbox 都
+             * 参与查表，而 NX_TAG_VOCAB 里 Gameplay / Lighting / Translation / Cheating 这类词
+             * 与**自由标签**撞名概率不低；本站策展枚举只出现在浏览/游戏/合集/媒体四类列表页。
+             * exclude 与同文件更保守的先例（筛选 chip 的 remove-filter 按钮）保持同一口径。 */
+            pages: ['browse', 'game', 'collection', 'media'],
+            selector: '[role="listbox"], [id^="headlessui-combobox-options"]',
+            exclude: '[data-e2eid^="remove-filter-"]',
+            dict: NX_TAG_VOCAB,
+        },
+        {
+            /* ---- 卡片右上角菜单按钮的读屏标签（v1.0.16，实页）----
+             * 实页：<button aria-label="Mod options" id="headlessui-menu-button-_r_cq_"
+             *        aria-haspopup="menu" aria-expanded="false" …>
+             * 该按钮与卡片锚点（a[href*="/mods/<id>"]）是兄弟、不在链接内，因此不走卡片 ignore；
+             * browse 页型词库没有 'Mod options' 这条（mod 页词库有，但页型不同不装载），一直英文。
+             * 只按站点自己的 headlessui 菜单按钮 id 前缀定域，词表只有这一条属性文案。 */
+            pages: ['browse', 'game', 'collection', 'media'],
+            selector: 'button[id^="headlessui-menu-button"]',
+            dict: { 'Mod options': '模组选项' },
         },
         {
             /* 旧版文件页（/<game>/mods/<id>）导航图标的原生 title 属性：
@@ -3053,6 +3245,35 @@ SITES.push({
  *   tw-fixed / tw-bg-dark-3 / mod-util-scrollbar（还带 tw-z-22）。
  * 只取 role 与这三个稳定类，**不取 z-index 与主题色类**，换主题/层级时不至于失配。 */
 const MODIO_CHAT_DRAWER = 'div[role="menu"].tw-fixed.tw-bg-dark-3.mod-util-scrollbar';
+
+/* ---- 相对时间缩写与复合形态（v1.0.16）----
+ * 实页取证见 docs/evidence/modio-v116-probe.md §5（headless Playwright 真实 DOM）：
+ *   容器 div.tw-relative.tw-w-fit.tw-inline-block，实取值 27m ago / 1h ago / 2h ago /
+ *   6mo ago / 1d ago / 1w ago / 1y ago；依赖卡片里是拆分形态
+ *   「Updated + <div>2y 6mo</div> + ago」（ago 是下一个文本节点）。
+ * 站点用缩写单位（s/m/h/d/w/mo/y），v1.0.15 之前的 patterns 只认全拼（minute(s) ago 等），
+ * 因此这些值全部漏译。这里只把「数字 + 单位」序列整串消化掉，任何未预期的残渣都原样返回。 */
+const MI_REL_UNITS = Object.freeze({ s: '秒', m: '分钟', h: '小时', d: '天', w: '周', mo: '个月', y: '年' });
+
+function miRelTime(all, body, ago) {
+    const re = /(\d+)\s*(mo|[smhdwy])/gi;
+    const parts = [];
+    let consumed = 0;
+    let hit;
+    while ((hit = re.exec(body))) {
+        const unit = MI_REL_UNITS[hit[2].toLowerCase()];
+        if (!unit) return all;
+        parts.push(hit[1] + ' ' + unit);
+        consumed += hit[0].replace(/\s+/g, '').length;
+    }
+    /* 必须整串被消化：还剩没认出来的字符就不翻（宁可漏译也不改写未知文本） */
+    if (!parts.length || consumed !== body.replace(/\s+/g, '').length) return all;
+    return parts.join(' ') + (ago ? '前' : '');
+}
+
+const MI_REL_PATTERNS = [
+    [/^((?:\d+\s*(?:mo|[smhdwy])\s*)+)\s*(ago)?$/i, miRelTime],
+];
 
 SITES.push({
     id: 'modio',
@@ -3520,6 +3741,9 @@ SITES.push({
                 'Approval Category': '批准类别',
                 'Type': '类型',
                 'Game Version': '游戏版本',
+                /* v1.0.16：实页第四组标题 Required（组序 Game Version / Approval Category / Type / Required，
+                 * 见 docs/evidence/modio-v116-probe.md §1）。 */
+                'Required': '必需',
             },
         },
         {
@@ -3531,6 +3755,14 @@ SITES.push({
                 'Verified': '已验证',
                 'Approved': '已批准',
                 'Sandbox': '沙盒',
+                /* v1.0.16：Required 组两个选项（实页原样 RequiredByAll / Optional）。
+                 * 实页 DOM（docs/evidence/modio-v116-probe.md §1）里选项名与计数是**两个独立 span**：
+                 *   <span style="word-break: break-word;">RequiredByAll</span>
+                 *   <span class="tw-ml-auto tw-pl-1 tw-text-right tw-opacity-50">364</span>
+                 * 视觉上贴在一起（截图 RequiredByAll364），但逐节点翻译时只需精确命中名称，
+                 * 计数节点是纯数字、不参与任何规则，一位不动。 */
+                'RequiredByAll': '全部必需',
+                'Optional': '可选',
             },
         },
         {
@@ -3548,6 +3780,9 @@ SITES.push({
                 'QoL': '体验优化',
                 'Visual': '视觉',
                 'Tools': '工具',
+                /* v1.0.16：Type 组实页新增两项（计数同样是独立 span，见上一条注释） */
+                'Auto-Verified': '自动验证',
+                'Animation': '动画',
             },
         },
         {
@@ -3612,6 +3847,9 @@ SITES.push({
                 /* 聊天入口按钮的悬停提示与统计气泡同一套结构，只是主题色类换成
                  * tw-bg-primary-hover / tw-text-primary-hover-text；选择器不限定主题色，因此同一条规则覆盖。 */
                 'Chat': '聊天',
+                /* v1.0.16：左轨头像的悬停提示与 Notifications / Chat 是同一个 TooltipHover 气泡结构，
+                 * 依据是登录态截图（匿名 headless 左轨只有 Log in，取不到头像）。 */
+                'My account': '我的账户',
             },
         },
         {
@@ -3635,6 +3873,56 @@ SITES.push({
             selector: MODIO_CHAT_DRAWER + ' div.mod-text-theme > div.mod-util-scrollbar' +
                 '.tw-overflow-y-auto.mod-input--text-size > div.tw-px-4.tw-space-x-2.tw-text-xs > span',
             dict: { 'You do not have any messages': '你没有任何消息' },
+        },
+        {
+            /* ---- 账户抽屉（左轨头像弹层，登录态实取 DOM）----
+             * 依据：docs/evidence/modio-v116-probe.md 新增一节「账户抽屉（登录态实取）」——
+             * 登录态 BSK Chrome 实取 HTML + 用户截图；匿名 headless 左轨只有 Log in，头像与抽屉都不出现。
+             * 实机结构（原样）：
+             *   <div role="menu">
+             *     <div class="tw-p-5 md:tw-pt-8">
+             *       <a href="/u/<name>">                       ← 头像链接
+             *         <p class="tw-font-bold tw-text-md tw-truncate tw-max-w-40">用户名（UGC）</p>
+             *         <p class="tw-font-normal tw-opacity-70">View profile</p>
+             *       <ul class="tw-w-full tw-mb-6 tw-font-medium tw-space-y-3">
+             *         <li><p class="tw-uppercase tw-font-normal tw-opacity-50 tw-mb-6">My account</p></li>
+             *         <li><a href="/me/account">General settings</a></li>
+             *         <li><a href="/me/privacy">Privacy</a></li>
+             *         <li><a href="/me/access">Access</a></li>
+             *       </ul>
+             *       <button> Log out </button>
+             * 定域：selector 取抽屉根 div[role="menu"]（与聊天抽屉同一套语义根）；抽屉在任何页面都可能打开，
+             * 因此 pages: 'all'。词表只收抽屉自己的固定文案；用户名节点由 exclude 显式挡掉
+             * （p.tw-truncate.tw-max-w-40 与 img），且用户名本来也不在词表里。
+             * 头像链接命中站点 ignore 的 a[href*="/u/"]，所以 View profile 用 allow 只放行
+             * 抽屉内那一个 p.tw-font-normal.tw-opacity-70；其余 /u/ 链接与卡片锚点照旧整棵保护。 */
+            pages: 'all',
+            /* 抽屉根仍是 div[role="menu"]，但**必须再加一条结构标记**：聊天抽屉同为 role=menu，
+             * 里面的消息预览是 UGC（聊天内容里恰好写 Privacy 时不得翻译，v1.0.15 用例锁定）。
+             * 账户抽屉独有 profileNavigation 列表 ul.tw-w-full.tw-mb-6.tw-font-medium.tw-space-y-3，
+             * 用它 :has() 定域；角色抽屉（左轨公司/法务）的 ul 没有 tw-mb-6，不会误命中。 */
+            selector: 'div[role="menu"]:has(ul.tw-w-full.tw-mb-6.tw-font-medium.tw-space-y-3)',
+            /* allow 必须与 selector 带同一条结构限定（code review N6）：
+             * 引擎只做 el.closest(rule.allow)，不看 rule.selector，而聊天抽屉同为 role=menu，
+             * 只写 'div[role="menu"] p.tw-font-normal.tw-opacity-70' 会连聊天抽屉里的
+             * 同结构段落一起放行（聊天消息预览是 UGC）。 */
+            allow: 'div[role="menu"]:has(ul.tw-w-full.tw-mb-6.tw-font-medium.tw-space-y-3) p.tw-font-normal.tw-opacity-70',
+            exclude: 'p.tw-truncate.tw-max-w-40, img, [class*="mod-content"], [class*="mod-view-text"]',
+            dict: {
+                /* DOM 文本是 Title Case（My account），抽屉标题的 MY ACCOUNT 是 CSS uppercase */
+                'My account': '我的账户',
+                'MY ACCOUNT': '我的账户',
+                'View profile': '查看个人资料',
+                'General settings': '常规设置',
+                'Privacy': '隐私',
+                'Purchases': '购买记录',
+                'Access': '访问权限',
+                'Log out': '退出登录',
+                'Monetization': '变现',
+                'Dashboard': '仪表盘',
+                'Sales history': '销售记录',
+                'How it works': '运作方式',
+            },
         },
         {
             /* Add 菜单（登录态实点取证）：body 直属浮层
@@ -3829,6 +4117,140 @@ SITES.push({
             selector: 'a.mod-button-transition.tw-size-7[href="#"]',
             dict: { 'mobile menu trigger': '打开移动端菜单' },
         },
+        /* ============== v1.0.16 实页补采（/g/drg/m 与详情页 tab，headless Playwright） ==============
+         * 结构与原文见 docs/evidence/modio-v116-probe.md。下面每条都钉在实页取回的真实结构上；
+         * UGC（标题 / 作者 / 描述 / 评论正文）继续由站点 ignore 与 .mod-content 保护，一个字节都不动。 */
+        {
+            /* ---- 详情页右栏分组标题 ----
+             * 实页：
+             *   <header class="tw-pt-2 tw-px-4 mod-category-tag">
+             *     <div class="tw-flex tw-justify-between tw-items-center"><span>Creators</span></div>
+             *   </header>
+             * DOM 文本是 Title Case（Tags / Creators / Download files manually），
+             * 截图里的 TAGS / CREATORS / DOWNLOAD FILES MANUALLY 是站点 CSS 转的大写，
+             * 两种写法都登记（同一键两种形态 → 同译）。栏内的用户名、版本号、文件大小不在词表里。 */
+            pages: ['mod'],
+            selector: 'header.mod-category-tag',
+            dict: {
+                'Tags': '标签',
+                'TAGS': '标签',
+                'Creators': '创作者',
+                'CREATORS': '创作者',
+                'Download files manually': '手动下载文件',
+                'DOWNLOAD FILES MANUALLY': '手动下载文件',
+            },
+        },
+        {
+            /* ---- 依赖页说明句 ----
+             * 依赖页**没有独立 URL**（/g/<game>/m/<slug>/dependencies 直接访问 404），
+             * 是详情页点 Dependencies 标签页切出来的内容区，因此按内容区里的排版容器定域：
+             *   <div class="mod-text-p-md">All dependencies need to be installed for this mod to work.</div>
+             * 词条是整句精确命中，模组描述里恰好出现的半句不在 mod-text-p-md 里也不成整句，不会被牵连。 */
+            pages: ['mod'],
+            /* 去掉元素名（code review N2）：两份取证文件对这条说明句的标签互相矛盾——
+             * modio-v116-probe.md 记作 p.mod-text-p-md，modio-2026-12.md 记作 div.mod-text-p-md。
+             * 类名是站方语义类，标签名不是；只按类名定域，两种写法都命中，且词条是整句精确命中。 */
+            selector: '.mod-text-p-md',
+            dict: {
+                'All dependencies need to be installed for this mod to work.':
+                    '本模组的全部依赖项都必须安装才能生效。',
+            },
+        },
+        {
+            /* ---- 依赖页排序下拉 ----
+             * 实页是**原生 <select>**（appearance-none 自定义外观），前缀 "Sort:" 已被筛选条前缀规则
+             * 翻成「排序：」；枚举实取 Date updated / Most popular / Highest rated / Filesize / Alphabetical
+             * （注意是 Filesize 一个词）。容器链：
+             *   div.mod-text-theme.tw-relative.tw-block.tw-w-full.md:tw-w-52
+             *     > div.tw-group.tw-flex.tw-flex-col > div > div.mod-bg-input-hover > select
+             * 只钉 mod-bg-input-hover 里的 select（站点输入框外观组件），option 的 value 属性不动。 */
+            pages: ['mod'],
+            selector: 'div.mod-bg-input-hover > select',
+            dict: {
+                'Date updated': '更新日期',
+                'Most popular': '最受欢迎',
+                'Highest rated': '评分最高',
+                'Filesize': '文件大小',
+                'Alphabetical': '按名称排序',
+            },
+        },
+        {
+            /* ---- 相对时间：缩写 / 复合形态 ----
+             * 容器取自实页 div.tw-relative.tw-w-fit.tw-inline-block（评论 meta 与依赖卡片时间同款）。
+             * allow：依赖卡片的时间节点在 a[href*="/m/"] 卡片锚点里（卡片默认整棵保护），
+             * 这里只放行这一个时间容器；卡片标题、作者、描述、自由标签照旧不动。
+             * 模板见 MI_REL_PATTERNS（Nm / Nh / Nd / Nw / Nmo / Ny 与复合 2y 6mo）。
+             * 评论正文 div.mod-content.mod-view-text 不在本容器内，也不会被本规则翻到。 */
+            pages: 'all',
+            selector: 'div.tw-relative.tw-w-fit.tw-inline-block',
+            /* exclude 显式挡住 UGC 正文容器（code review N4）：不要只依赖「正文恰好不在
+             * 时间容器里」这一条取证结论——一旦站点把时间挪进评论正文的外壳，
+             * allow 就会连正文里的同形片段一起放行。 */
+            exclude: '[class*="mod-content"], [class*="mod-view-text"]',
+            allow: 'div.tw-relative.tw-w-fit.tw-inline-block',
+            dict: { 'just now': '刚刚' },
+            patterns: MI_REL_PATTERNS,
+        },
+        {
+            /* ---- 依赖卡片「Updated … ago」的前后缀 ----
+             * 实页（依赖卡片）：
+             *   <span class="tw-text-nowrap tw-text-dark-text tw-opacity-70 tw-text-xs"> Updated
+             *     <div class="tw-relative tw-w-fit tw-inline-block">2y 6mo</div> ago </span>
+             * Updated 与 ago 是独立文本节点，时间本体由上面那条规则翻成「2 年 6 个月」，
+             * 这里只换这两个固定词（rawPatterns 按原始文本匹配、保留前后空白不误伤其它文本），
+             * 拼起来读作「更新于 2 年 6 个月前」。 */
+            pages: 'all',
+            selector: 'span.tw-text-nowrap.tw-text-dark-text.tw-opacity-70.tw-text-xs',
+            allow: 'span.tw-text-nowrap.tw-text-dark-text.tw-opacity-70.tw-text-xs',
+            rawPatterns: [
+                [/^\s*Updated\s*$/, ' 更新于 '],
+                [/^\s*ago\s*$/, '前'],
+            ],
+        },
+        {
+            /* ---- 讨论区输入框占位文案 ----
+             * 站点 i18n 词表键 add_comment:"Add a comment..."（frontend bundle 实证），
+             * 登录态截图显示为评论输入框的 placeholder；匿名 headless 只能看到
+             * 「Log in to join the discussion!」，取不到输入框 DOM，因此按语义元素 textarea 定域
+             * （本站讨论区之外没有同名占位文案）。
+             * 走属性通道（placeholder 在引擎 ATTRS 白名单里）：只改属性值，不动 DOM 结构、不碰用户输入；
+             * 评论正文由 contenteditable / div.mod-content 保护。 */
+            pages: ['mod'],
+            /* 选择器取"任何带 placeholder 的元素"：登录态取页时只确认了文案与属性通道，
+             * 没有确认输入框标签名（textarea / input 皆可能），词表只有这一条精确文案。 */
+            selector: 'textarea, [placeholder]',
+            /* allow 只点名「带 placeholder 的元素」，不写裸 textarea：
+             * 规则 allow 会并进全局 allow 选择器（engine 的 scopedAllowSelector），
+             * 写裸 textarea 等于让站点**所有** textarea 变成可放行区，而 textarea
+             * 属引擎 SKIP_TAGS（用户输入区）——这是 code review B2 指出的越界。
+             * 带 placeholder 的元素天然包含讨论框本身（placeholder 就是这条规则的
+             * 作用对象），保护面不缩水，放行面收窄到「确实有占位文案的控件」。 */
+            allow: '[placeholder]',
+            dict: { 'Add a comment...': '添加评论…' },
+        },
+        {
+            /* ---- 评论动作 Reply ----
+             * 依据：登录态截图（每条评论下方 Report / Reply）+ 站点 i18n 词表键 reply:"Reply"。
+             * 评论组件是懒加载 chunk，匿名 headless 只渲染出 Report，拿不到动作行的稳定类名，
+             * 因此按**语义元素 button** 定域，并显式排除三类容器：
+             *   · 评论 / 描述正文（[class*="mod-content"] / [class*="mod-view-text"]，UGC）
+             *   · 弹层（[role="dialog"] / [role="menu"]：加入合集弹层里是用户的合集名）
+             * 卡片锚点 a[href*="/m/"] 内的按钮由站点 ignore 挡着（本规则没有 allow），不受影响。
+             * 词表只有 Reply（Report 等其余动作已在 mod 页词库里）。 */
+            pages: ['mod'],
+            selector: 'button',
+            exclude: '[class*="mod-content"], [class*="mod-view-text"], [role="dialog"], [role="menu"]',
+            dict: { 'Reply': '回复' },
+        },
+        {
+            /* ---- 未登录讨论区提示 ----
+             * 实页匿名可见（docs/evidence/modio-v116-probe.md §4）：
+             *   <div class="tw-relative"><span>Log in to join the discussion!</span><button>Log in</button></div>
+             * 只收这一整句（精确命中），页面其它地方的 tw-relative 容器里的同形片段不会被牵连。 */
+            pages: ['mod'],
+            selector: 'div.tw-relative',
+            dict: { 'Log in to join the discussion!': '登录后即可参与讨论！' },
+        },
     ],
 
     /* ---------------- 正则组（完整锚定） ----------------
@@ -3876,8 +4298,16 @@ const CONFIG = {
     ATTRS: ['placeholder', 'aria-label', 'title'], // 属性翻译白名单
     SKIP_TAGS: ['SCRIPT', 'STYLE', 'NOSCRIPT', 'CODE', 'PRE', 'KBD',
         'TEXTAREA', 'SVG', 'CANVAS', 'TEMPLATE', 'IFRAME'],
-    DEBOUNCE: 80,
-    // 依赖「父容器完整文本」才能判定的条目：文本/属性就地改写时按最近的上下文容器补一次
+    /* 防抖窗口。可被 window 覆盖：时序测试要证明「首批翻译没等防抖」，
+     * 若断言上限与被测量是同一个常量，机器一抖就误报。测试把它放大到 1000ms，
+     * 再用远小于它的上限断言，余量才真实存在。 */
+    DEBOUNCE: (() => {
+        try {
+            const v = Number(window.__MODS_ZH_DEBOUNCE_MS__);
+            if (v >= 0) return v;
+        } catch (e) { /* 无 window */ }
+        return 80;
+    })(),
     // 依赖「父容器完整文本」才能判定的条目：文本/属性就地改写时按最近的上下文容器补一次
     CONTEXT_SELECTOR: '.package-count, .result-count, .tabs-item, .page-header__heading, ' +
         '[class*="package-listing-sidebar__content"], .footer-copyright__footnote',
@@ -4064,6 +4494,15 @@ function translateScopedRaw(node, el) {
             if (blocked) continue;
         }
         if (rule.include && !scopedIncludeHit(host, rule.include)) continue;
+        /* 与 lookupScoped 同口径：落在 ignore 区时必须被 allow 点名，硬 UGC 永远优先。
+         * 硬 UGC 判定放在 allow 之前——allow 不能穿透 UGC，这是全仓一致的原则。 */
+        if (isIgnored(el)) {
+            if (!rule.allow) continue;
+            if (siteHardUgcHit(el)) continue;
+            let ok = false;
+            try { ok = !!el.closest(rule.allow); } catch (e) { ok = false; }
+            if (!ok) continue;
+        }
         for (const [re, to] of rule.rawPatterns) {
             if (!re.test(raw)) continue;
             const out = raw.replace(re, to);
@@ -4234,8 +4673,19 @@ function translateTextNode(node) {
     if (!key) return false;
 
     const parent = node.parentElement;
-    // 上下文 raw 规则（固定前缀 + 需逐字节保留的值）优先；忽略区域不参与
-    if (!isIgnored(parent) && translateScopedRaw(node, parent)) return true;
+    /* 硬闸：SKIP_TAGS（textarea / pre / code / kbd …）与可编辑区里的**文本节点**永不翻译。
+     * 这些标签是用户输入区或代码区，站点规则里的 allow 只用于属性通道（例如讨论区
+     * placeholder），不能把它变成「文本也能改」的通行证——否则某条规则写了
+     * allow: 'textarea' 就会让全局 allow 并集覆盖所有 textarea，用户正在输入的草稿
+     * 一旦与词库同形就被改写（v1.0.16 code review B2）。属性通道在 scanRoot 里单独
+     * 走 textareaAllowHit，不受这里影响。 */
+    if (parent && (parent.isContentEditable || CONFIG.SKIP_TAGS.indexOf(parent.tagName) !== -1)) return false;
+    /* 上下文 raw 规则（固定前缀 + 需逐字节保留的值）优先。
+     * ignore 区不再一律拒绝：与 lookupScoped 的 mayIgnore 分支保持同一口径——
+     * 只有被该规则 allow 精确点名、且不在硬 UGC 里的节点才放行。否则像「依赖卡片
+     * 的时间节点在 a[href*="/m/"] 卡片锚点内」这种情形，raw 规则会永远够不着，
+     * allow 成了死配置（卡片上的 Updated / ago 会一直显示英文）。 */
+    if (translateScopedRaw(node, parent)) return true;
     /* 顺序：上下文规则优先、全局词库兜底。同一串在固定 UI 容器里可能是站点枚举
      * （Thunderstore 分类 Cards → 卡牌），在别处是同形的展示控件 header（Cards → 卡片）；
      * 反过来先查全局字典会把枚举吃掉，前面的 scoped 规则就形同虚设。 */
@@ -4261,10 +4711,11 @@ function translateTextNode(node) {
         }
     }
 
+    /* 这里已经覆盖「原文即译文」的全部情形（code review N10：原先下面还有一行
+     * `if (State.scoped.length && hit === key) return false;` 永远不可达——
+     * 非 authorPrefix 的 hit===key 在这里就被挡下，authorPrefix 的 hit 恒含「作者」
+     * 不可能等于 key，已删除以免误以为它承担了该语义）。 */
     if (!hit || (!authorPrefix && hit === key)) return false;
-    /* 上下文规则明确声明「原文即译文」（Thunderstore 分区/分类里的品牌名）时，
-     * 该文本已经在正确的固定 UI 位置，不再做任何改写。 */
-    if (State.scoped.length && hit === key) return false;
     // 硬 UGC 无论是否在放行容器里都保持原文
     if (siteHardUgcHit(parent)) return false;
     // 放行只对带 allow 的上下文规则成立；其他情况仍按原 ignore 口径拒绝
@@ -4309,7 +4760,12 @@ function translateAttributes(el) {
         }
         const key = normalize(raw);
         if (!key) continue;
-        const hit = lookup(key) || lookupScoped(el, key, false);
+        /* 硬 UGC 先行（code review N9）：文本通道在改写前无条件判 siteHardUgcHit，
+         * 属性通道原本完全没有这一层——站点硬 UGC 元素上的 title / aria-label
+         * （例如卡片标题链接）会被词库命中改写。这里与文本通道同口径挡下。 */
+        if (siteHardUgcHit(el)) continue;
+        /* 顺序与文本通道一致：上下文规则优先、全局兜底（原先反着写）。 */
+        const hit = lookupScoped(el, key, false) || lookup(key);
         if (!hit || hit === key) continue;
         // Also honor ignore selectors on the attribute host itself, without suppressing textarea placeholders.
         if ((isIgnored(el) && el.tagName !== 'TEXTAREA') || isIgnored(el.parentElement)) continue;
@@ -4643,10 +5099,31 @@ function scanRoot(root) {
     if (root.querySelectorAll) {
         const sel = CONFIG.ATTRS.map(a => '[' + a + ']').join(',');
         for (const el of root.querySelectorAll(sel)) {
-            if (isIgnored(el)) continue;
+            /* 默认整元素跳过（含 TEXTAREA）；唯一的例外是「站点规则显式 allow 了它」的 textarea：
+             * 讨论区 / 评论框的占位文案是站方固定 UI（mod.io 的 Add a comment...），
+             * 但 textarea 同时是用户输入区，所以只有规则用 allow 精确点名时才走属性通道，
+             * 正文与 value 一个字节都不动。未点名的 textarea 仍整元素跳过（既有口径与用例不变）。 */
+            if (isIgnored(el) && !(el.tagName === 'TEXTAREA' && textareaAllowHit(el))) continue;
             translateAttributes(el);
         }
     }
+}
+
+/* textarea 属性通道的放行判定：当前页型必须有一条 scoped 规则，同时满足
+ *   ① 规则的 selector 命中该元素（说明这条规则就是为这个控件写的）；
+ *   ② 规则声明了 allow 且该元素被 allow 点名（与 ignore 区的放行语义一致）。
+ * 这样「讨论区占位文案」这类站方控件可以翻，站点其它 textarea（含弹层里的）依旧不动。 */
+function textareaAllowHit(el) {
+    if (!el || !State.scoped.length || typeof el.closest !== 'function') return false;
+    for (const rule of State.scoped) {
+        if (!rule.allow) continue;
+        try {
+            if (!el.closest(rule.selector)) continue;
+            if (!el.closest(rule.allow)) continue;
+        } catch (e) { continue; }
+        return true;
+    }
+    return false;
 }
 
 function schedule() {
@@ -5495,7 +5972,28 @@ function communityPrefsStatus() {
 
 const SECTION_KEY = 'section';
 const SECTION_CATEGORY_KEYS = ['includedcategories', 'excludedcategories'];
-const SECTION_QUIET_MS = 160;         // SPA 后的 DOM 静默期（解析期不走这条）
+/* SPA 后的 DOM 静默期（解析期不走这条）。可被 window 覆盖：时序测试要证明
+ * 「解析期没走静默期」，若阈值与被测量是同一个常量，断言就没有余量，
+ * 机器负载一抖就误报。测试把它放大到 1000ms，再用远小于它的上限断言。 */
+const SECTION_QUIET_MS = (() => {
+    try {
+        const v = Number(window.__MODS_ZH_SECTION_QUIET_MS__);
+        if (v >= 0) return v;
+    } catch (e) { /* 无 window */ }
+    return 160;
+})();
+/* 「本页没有分区组」的确认窗口：SPA 从模组详情页返回社区时，站点分阶段渲染
+ * （先出列表外壳与卡片，分区组稍后才挂上）。只凭「外壳已出现」就定论会把这种
+ * 中间态误判成 no-sections，而 no-sections 一旦写进 decided 就永久放弃改写，
+ * 结果是返回社区后仍按站点默认的第一档（Mods (excluding AI)）展示。
+ * 因此「无分区」必须同时满足：文档已加载完成 + 外壳出现后再等这么久仍无分区组。 */
+const SECTION_NO_SECTIONS_GRACE_MS = (() => {
+    try {
+        const v = Number(window.__MODS_ZH_SECTION_NO_SECTIONS_MS__);
+        if (v >= 0) return v;
+    } catch (e) { /* 无 window */ }
+    return 900;
+})();
 const SECTION_SUMMARY_TEXT = /^(?:sections|分区)$/i;
 
 /* 遮挡（只在「已确认要改写成 All」时使用） */
@@ -5540,8 +6038,15 @@ const SECTION_BUDGET_MS = (() => {
 const CommunitySectionState = {
     site: null,
     enabled: true,
-    /** @type {Set<string>} 已判定过的 identity（pathname|history.state.key） */
-    decided: new Set(),
+    /** 本文档是否已做过一次目标路由判定（false = 冷启动解析期） */
+    attempted: false,
+    /** @type {Map<string, number>} identity -> 首次观察到「只有外壳、没有分区组」的时间 */
+    shellSeenAt: new Map(),
+    /** @type {Map<string, {section: string, reason: string, target: string}>} 已判定过的 identity
+     *  -> 终态。存终态而不是只存一个集合：700ms 的 watchUrl tick 会反复调用本函数，
+     *  若命中后只回一个通用的 done，no-sections / already-all 这类结论会被覆盖成 done，
+     *  状态就再也读不回来了（测试与诊断都受影响）。 */
+    decided: new Map(),
     /** @type {Map<string, string>} 社区 slug -> 真实手选的分区 value（'' = 第一档，站点删掉了参数） */
     manualSections: new Map(),
     /** 最近一次筛选区交互发生在哪个社区（清空筛选时只清该社区的手选记忆） */
@@ -5554,6 +6059,16 @@ const CommunitySectionState = {
     replaced: '',           // 最近一次发起 replace 的目标 URL（诊断用）
     status: { section: 'idle', reason: '', path: '', target: '' },
 };
+
+/** 记录某个 identity 的终态结论。700ms 的 watchUrl tick 会反复调用
+ *  sectionAttempt，命中后必须原样回报这条结论，不能退化成一个通用的 done。 */
+function sectionDecide(identity, section, reason, target) {
+    CommunitySectionState.decided.set(identity, {
+        section: section,
+        reason: reason,
+        target: target || '',
+    });
+}
 
 const SectionGuard = {
     style: null,
@@ -5762,6 +6277,9 @@ function sectionGuardArm(ms) {
     SectionGuard.timer = setTimeout(() => {
         SectionGuard.timer = 0;
         sectionGuardRelease('expiry');
+        /* 到点解除的同时清掉 entry：慢页面上分区组可能在 TTL 之后才渲染，
+         * 那时还要能凭同一个 identity 重新遮挡，否则 v1.0.10 修的闪烁会在这里复发。 */
+        SectionGuard.entry = '';
     }, ms);
 }
 
@@ -5915,47 +6433,60 @@ function sectionAttempt() {
     /* ① 显式非 all 的 section：历史条目/链接/书签优先，原样保留并记为显式选择 */
     if (parsed.section !== null && parsed.section !== '' && parsed.section !== 'all') {
         sectionManualSet(key, parsed.section);
-        CommunitySectionState.decided.add(identity);
+        sectionDecide(identity, 'explicit', 'URL 已有显式分区，保持原样', path);
         sectionStop();
         sectionGuardRelease('explicit-section');
         return sectionStatus('explicit', 'URL 已有显式分区，保持原样', path);
     }
     /* ② 空显式参数（?section=）：同样视为显式，不改写 */
     if (parsed.section === '') {
-        CommunitySectionState.decided.add(identity);
+        sectionDecide(identity, 'explicit', 'URL 有空显式 section 参数，保持原样', path);
         sectionStop();
         sectionGuardRelease('explicit-empty');
         return sectionStatus('explicit', 'URL 有空显式 section 参数，保持原样', path);
     }
     /* ③ 已经是 section=all（本模块签名或用户选择）：默认态，不动 */
     if (parsed.section === 'all') {
-        CommunitySectionState.decided.add(identity);
+        sectionDecide(identity, 'already-all', 'URL 已是 section=all，不改', path);
         sectionStop();
         sectionGuardRelease('already-all');
         return sectionStatus('already-all', 'URL 已是 section=all，不改', path);
     }
     /* ④ 有真实手选：保留（含手选回第一档后站点删掉参数的情况） */
     if (sectionManualGet(key) !== null) {
-        CommunitySectionState.decided.add(identity);
+        sectionDecide(identity, 'manual', '本社区有真实手选，保持原样', path);
         sectionStop();
         sectionGuardRelease('manual-section');
         return sectionStatus('manual', '本社区有真实手选，保持原样', path);
     }
-    if (CommunitySectionState.decided.has(identity)) {
+    const prior = CommunitySectionState.decided.get(identity);
+    if (prior) {
         sectionStop();
-        /* 已经发起 replace 时保持遮挡（导航还在路上）；否则这条历史条目无事可做，解除遮挡 */
-        if (!CommunitySectionState.navigating) sectionGuardRelease('done');
-        return sectionStatus('done', '本历史条目已判定过，不改', path);
+        /* 已经发起 replace 时保持遮挡（导航还在路上）；否则这条历史条目无事可做，解除遮挡。
+         * 回报的是当初记下的终态：no-sections / already-all 这类结论必须可重复读回，
+         * 不能被后续 tick 覆盖成 done（否则测试与诊断都看不到真实结论）。 */
+        /* reason 字段只记录「遮挡的生命周期原因」；终态名留在 status.section 里，
+         * 否则 guard.reason 会混装安装原因与终态名，答不出「为什么现在被遮着」。 */
+        if (!CommunitySectionState.navigating) sectionGuardRelease('decided');
+        return sectionStatus(prior.section, prior.reason, path, prior.target);
     }
     if (Date.now() > CommunitySectionState.deadline) {
-        CommunitySectionState.decided.add(identity);
+        sectionDecide(identity, 'timeout', '等待超时（DOM 没有出现可判定的分区组）', path);
         sectionStop();
         sectionGuardRelease('timeout');
         return sectionStatus('timeout', '等待超时（DOM 没有出现可判定的分区组）', path);
     }
 
-    /* 走到这里才确定「要改写成 All」：先上遮挡，再判定 */
-    sectionGuardInstall('parse', identity);
+    /* 遮挡时机分两种：
+     *   · 冷启动解析期（readyState=loading）：目标路由已确定无 section、无手选，SSR 里
+     *     第一档就是错的，立刻遮挡避免露出错误列表 —— 这是 v1.0.10 的闪烁修复。
+     *   · SPA 中间态（readyState 已完成）：分区组可能只是还没渲染，此时页面未必错，
+     *     遮挡会把正确内容藏起来。等到分区组出现、确认选中项不是 All 再挂。 */
+    /* 冷启动 = 本文档第一次判定目标路由。SPA 返回/切换时已判定过，分区组可能只是还没
+     * 渲染完，那种情况下不能提前遮挡（否则会把本来就正确的列表藏起来）。 */
+    const coldStart = !CommunitySectionState.attempted;
+    CommunitySectionState.attempted = true;
+    if (coldStart) sectionGuardInstall('parse', identity);
     if (!document.body) return sectionStatus('waiting', 'document.body 未就绪', path);
 
     /* 旧 DOM 竞态守卫，必须在任何「选中值」判定之前：
@@ -5963,33 +6494,68 @@ function sectionAttempt() {
      * dependants 页的 canonical 是所属包详情（parent），两种都算「本文档」；跨包/跨社区仍判 stale。 */
     const canonical = sectionCanonicalPath();
     if (!sectionCanonicalMatches(canonical, path)) {
+        /* 旧树竞态：URL 已经是目标路由，但 DOM 还是上一次路由的树。
+         * 这种情况下我们**已经确定**要改写成 All（目标路由无 section、无手选），
+         * 旧树里的列表不该被看到，因此照旧遮挡；只是还没法判定选中项。 */
+        sectionGuardInstall('stale', identity);
         sectionSchedule();
         return sectionStatus('stale', 'DOM 仍属于上一个路由（canonical 不匹配），等待新树', path);
     }
 
     const group = sectionFindGroup();
     if (!group) {
-        /* 计数容器已出现而仍无分区组：本页确实没有分区（站点 SSR 两个分区组都排在它之前） */
-        if (sectionListingShellSeen()) {
-            CommunitySectionState.decided.add(identity);
+        /* 没有分区组。SSR 冷启动时两个分区组都排在计数容器之前，所以「外壳已出现」
+         * 曾经足以定论；但 SPA 从模组详情页返回社区是分阶段渲染的——外壳与卡片先到、
+         * 分区组后到，那时若立刻判 no-sections，decided 会把它钉死，返回后的列表就
+         * 停在站点默认的第一档（Mods (excluding AI)）。
+         * 现在要求「文档加载完成 + 外壳出现后再过 SECTION_NO_SECTIONS_GRACE_MS 仍无分区组」
+         * 才认定为确实没有分区；中间态一律继续等待，且不写 decided。 */
+        if (!sectionListingShellSeen()) {
+            CommunitySectionState.shellSeenAt.delete(identity);
+            sectionSchedule();
+            return sectionStatus('waiting', '本页还没有带 All 的分区单选组', path);
+        }
+        const seenAt = CommunitySectionState.shellSeenAt.get(identity) || 0;
+        if (!seenAt) {
+            CommunitySectionState.shellSeenAt.set(identity, Date.now());
+            sectionSchedule();
+            return sectionStatus('waiting', '列表外壳已出现，等待分区组渲染', path);
+        }
+        /* 文档加载完成是「页面不会再长出分区组」的最强信号；但站点存在长轮询/长连接页面，
+         * readyState 可能长时间停在 interactive。因此加载完成只是充分条件之一，
+         * 不是必要条件：确认窗口过完、且已等满三倍窗口，同样定论（否则会一路耗到预算超时，
+         * 期间遮挡一直挂着）。 */
+        const elapsed = Date.now() - seenAt;
+        const settled = elapsed >= SECTION_NO_SECTIONS_GRACE_MS &&
+            (document.readyState === 'complete' || elapsed >= SECTION_NO_SECTIONS_GRACE_MS * 3);
+        if (settled) {
+            CommunitySectionState.shellSeenAt.delete(identity);
+            sectionDecide(identity, 'no-sections', '本页确实没有分区组（外壳出现后确认窗口内仍无），不改', path);
             sectionStop();
             sectionGuardRelease('no-sections');
-            return sectionStatus('no-sections', '本页没有分区组，不改', path);
+            return sectionStatus('no-sections', '本页确实没有分区组（外壳出现后确认窗口内仍无），不改', path);
         }
         sectionSchedule();
-        return sectionStatus('waiting', '本页还没有带 All 的分区单选组', path);
+        return sectionStatus('waiting', '分区组可能还在渲染，继续等待', path);
     }
+    /* 分区组出现了：清掉「只有外壳」的观察起点 */
+    CommunitySectionState.shellSeenAt.delete(identity);
     const checked = sectionCheckedValue(group);
     if (checked === null) {
         sectionSchedule();
         return sectionStatus('waiting', '分区单选组还没有选中项（等待解析完成）', path);
     }
     if (checked === 'all') {
-        CommunitySectionState.decided.add(identity);
+        sectionDecide(identity, 'already-all', '默认已经是 All，不改', path);
         sectionStop();
         sectionGuardRelease('already-all');
         return sectionStatus('already-all', '默认已经是 All，不改', path);
     }
+
+    /* 到这里才确定「当前是站点默认的第一档，需要改写成 All」：此刻挂遮挡，
+     * 把会显示错误状态的计数/列表/非 All 选中标签藏到 replace 生效为止。
+     * 放在这里而不是更早，是为了避免在「分区组还没渲染出来」的中间态遮挡正确内容。 */
+    sectionGuardInstall('parse', identity);
 
     /* 动手前最后一次核对：这期间站点/用户可能已经改了 URL 或换了节点 */
     const nowPath = sectionLivePath();
@@ -6002,13 +6568,13 @@ function sectionAttempt() {
     if (nowPath !== path) return sectionStatus('stale', '路径已变化，放弃本次', path);
     const nowParsed = sectionParseSearch(nowSearch);
     if (nowParsed.section !== null) {
-        CommunitySectionState.decided.add(identity);
+        sectionDecide(identity, 'explicit', '出现显式 section 参数，放弃本次', path);
         sectionStop();
         sectionGuardRelease('explicit');
         return sectionStatus('explicit', '出现显式 section 参数，放弃本次', path);
     }
     if (sectionManualGet(key) !== null) {
-        CommunitySectionState.decided.add(identity);
+        sectionDecide(identity, 'manual', '判定期间出现真实手选，放弃本次', path);
         sectionStop();
         sectionGuardRelease('manual-section');
         return sectionStatus('manual', '判定期间出现真实手选，放弃本次', path);
@@ -6026,21 +6592,24 @@ function sectionAttempt() {
         sectionGuardRelease('failed');
         return sectionStatus('failed', '读取 location 失败：' + String((e && e.message) || e), path);
     }
-    CommunitySectionState.decided.add(identity);
+    /* 终态必须在 replace **成功之后**才记为 applied：replace 可能抛错（被拦、
+     * 文档已卸载），若先记 applied，后续 tick 会一直回报「已改写」而 URL 从未变过，
+     * 且 decided 命中后不再重试，状态与事实脱节。 */
     CommunitySectionState.replaced = target;
     CommunitySectionState.navigating = true;
     sectionStop();
     /* 发起导航后继续遮挡，但只留一个兜底上限：导航若被取消（beforeunload 等）也会解除 */
     sectionGuardInstall('navigating', identity);
     sectionGuardArm(SECTION_GUARD_NAV_MS);
-    sectionStatus('applied', '已发起一次 replace，只追加 section=all（保留分类等查询值与 hash）', path, target);
     try {
         location.replace(target);
     } catch (e) {
+        CommunitySectionState.navigating = false;
         sectionGuardRelease('failed');
         return sectionStatus('failed', 'replace 失败：' + String((e && e.message) || e), path, target);
     }
-    return CommunitySectionState.status;
+    sectionDecide(identity, 'applied', '已发起一次 replace，只追加 section=all（保留分类等查询值与 hash）', target);
+    return sectionStatus('applied', '已发起一次 replace，只追加 section=all（保留分类等查询值与 hash）', path, target);
 }
 
 /** 路由变化入口（bootstrap 的 watchUrl tick 调用；测试也可直接调用） */
@@ -6099,7 +6668,7 @@ function communitySectionStatus() {
         target: st.target,
         replaced: CommunitySectionState.replaced,
         manualSections: Array.from(CommunitySectionState.manualSections.entries()),
-        decided: Array.from(CommunitySectionState.decided),
+        decided: Array.from(CommunitySectionState.decided.keys()),
         guard: { applied: SectionGuard.applied, reason: SectionGuard.reason },
         enabled: CommunitySectionState.enabled,
     };
@@ -6123,6 +6692,9 @@ function sectionWatchLifecycle() {
         sectionStop();
         sectionGuardRelease('bfcache');
         SectionGuard.entry = '';      // 恢复的是一条新机会：允许重新遮挡
+        /* bfcache 恢复的文档可能仍停在「要改写」的路径上：重置冷启动标记，
+         * 让它像冷启动一样立刻遮挡，而不是等分区组渲染完才遮。 */
+        CommunitySectionState.attempted = false;
         communitySectionSync();
     });
 }
@@ -6466,9 +7038,10 @@ function nxSteamAffiliateCard(el) {
  * 旧窄条（div.bg-premium-weak）与页脚试用邀请块各有既有规则，互不替代；
  * 试用取消/到期与功能性下载控件不在卡内，不被标记。 */
 const NX_PREMIUM_HERO_SELECTOR = 'section[class~="justify-center"] div[class~="border-premium-moderate"]';
-/* CTA 标签中英双态：英文原文 + 本站词库里的两种译法（browse 页 Start free trial → 免费试用，
- * 实页部分位置已显示「开始免费试用」）。汉化开启后判定仍要成立。 */
-const NX_PREMIUM_HERO_LABELS = ['start free trial', '开始免费试用', '免费试用'];
+/* CTA 标签中英双态：英文原文 + 本站词库的唯一译法（browse 页与两处外壳的 Start free trial
+ * 都译作「免费试用」，见 nexus.js:1011 与 :2025）。汉化开启后判定仍要成立。
+ * 注：运行时先 .toLowerCase() 再 indexOf，所以本数组的英文项必须全小写。 */
+const NX_PREMIUM_HERO_LABELS = ['start free trial', '免费试用'];
 const NX_PREMIUM_HERO_TEXTS = [
     'try premium free to',
     'get fast downloads with premium',

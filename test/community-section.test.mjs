@@ -146,6 +146,8 @@ function makeEnv(opts) {
     if (o.budget) w.__MODS_ZH_SECTION_BUDGET_MS__ = o.budget;
     if (o.guardTtl) w.__MODS_ZH_SECTION_GUARD_TTL_MS__ = o.guardTtl;
     if (o.guardNav) w.__MODS_ZH_SECTION_GUARD_NAV_MS__ = o.guardNav;
+    if (o.quiet !== undefined) w.__MODS_ZH_SECTION_QUIET_MS__ = o.quiet;
+    if (o.noSections !== undefined) w.__MODS_ZH_SECTION_NO_SECTIONS_MS__ = o.noSections;
     w.eval(CODE);
     const env = { dom, w, d: w.document, nav };
     liveEnvs.push(env);
@@ -246,15 +248,23 @@ await test('解析期：body 还没内容时就挂上条件遮挡，只隐藏计
 });
 
 await test('解析期判定不等 DCL/静默期：分区组一出现就发起 replace，遮挡继续到导航', async () => {
-    const env = bootParse({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/' });
-    // 把文档强制成「解析中」：此时观察者走快路径（直接判定），不排 160ms 静默
+    /* 阈值必须与被测量解耦：此前把上限写成 120ms、后来又改成 160ms（正好等于
+     * SECTION_QUIET_MS 本身），等于用「静默期」当「没走静默期」的判据，机器负载
+     * 一抖就误报（全量跑实测 134ms）。现在把静默期放大到 1000ms，再用 300ms 作
+     * 上限——两个数差一个量级，断言只在「真的没走静默期」时成立。 */
+    const env = bootParse({
+        url: 'https://thunderstore.io/c/gtfo/',
+        canonical: 'https://thunderstore.io/c/gtfo/',
+        quiet: 1000,
+    });
+    // 把文档强制成「解析中」：此时观察者走快路径（直接判定），不排静默期
     Object.defineProperty(env.d, 'readyState', { get: () => 'loading', configurable: true });
     const t0 = Date.now();
     inject(env, { sections: GTFO_SECTIONS, shell: true });
-    const ok = await until(() => env.nav.length === 1, 120);
+    const ok = await until(() => env.nav.length === 1, 300);
     const cost = Date.now() - t0;
-    assert.ok(ok, '解析期应在 120ms 内发起导航（实际 ' + env.nav.length + ' 次）');
-    assert.ok(cost < 120, '不应等待 DCL/静默期，实际耗时 ' + cost + 'ms');
+    assert.ok(ok, '解析期应在 300ms 内发起导航（实际 ' + env.nav.length + ' 次）');
+    assert.ok(cost < 300, '不应等待静默期（已放大到 1000ms），实际耗时 ' + cost + 'ms');
     assert.strictEqual(status(env).target, '/c/gtfo/?section=all');
     assert.strictEqual(guardOn(env), true, '导航途中必须继续遮挡');
     assert.strictEqual(status(env).guard.reason, 'navigating');
@@ -292,11 +302,36 @@ await test('遮挡有界：等待判定超时（无可判定分区组）也在 T
     assert.strictEqual(env.nav.length, 0);
 });
 
-await test('已经是 All / 显式分区 / 无分区：一开始就不遮挡（不会藏住正确状态）', async () => {
+await test('慢页面回归：遮挡 TTL 到点后分区组才出现，仍要重新遮挡（不能露出错误列表）', async () => {
+    /* 这条盯的是 SectionGuard.entry 的去重副作用：冷启动在解析期就用同一个
+     * identity 装过遮挡，TTL 到点后 applied=false 但 entry 若不清，之后
+     * 「分区组渲染出来、选中项不是 All」时再装遮挡会被去重挡回 false，
+     * 旧的第一档列表就露到 location.replace 生效为止（v1.0.10 修过的闪烁复发）。 */
+    const env = bootParse({
+        url: 'https://thunderstore.io/c/gtfo/',
+        canonical: 'https://thunderstore.io/c/gtfo/',
+        guardTtl: 150,
+        budget: 6000,
+    });
+    assert.strictEqual(guardOn(env), true, '冷启动解析期应先遮挡');
+    await wait(300);
+    assert.strictEqual(guardOn(env), false, 'TTL 到点必须解除遮挡');
+
+    // 慢页面：外壳先到（仍无分区组），再过一会儿分区组才挂上，且选中第一档
+    inject(env, { sections: null, shell: true });
+    await wait(120);
+    inject(env, { sections: GTFO_SECTIONS, shell: true });
+
+    const ok = await until(() => env.nav.length === 1, 2500);
+    assert.ok(ok, '分区组出现后应发起一次导航（实际 ' + env.nav.length + ' 次）');
+    assert.strictEqual(status(env).target, '/c/gtfo/?section=all');
+    assert.strictEqual(guardOn(env), true, '导航途中必须重新遮挡，不能露出旧列表');
+});
+
+await test('已经是 All / 显式分区：一开始就不遮挡（不会藏住正确状态）', async () => {
     const cases = [
         { url: 'https://thunderstore.io/c/gtfo/?section=all', sections: allChecked(GTFO_SECTIONS), shell: true, expect: 'already-all' },
         { url: 'https://thunderstore.io/c/gtfo/?section=' + GTFO_RUNDOWNS, sections: GTFO_SECTIONS, shell: true, expect: 'explicit' },
-        { url: 'https://thunderstore.io/c/gtfo/', sections: null, shell: true, expect: 'no-sections' },
     ];
     for (const c of cases) {
         const env = boot({ url: c.url, canonical: 'https://thunderstore.io/c/gtfo/', sections: c.sections, shell: c.shell });
@@ -304,6 +339,32 @@ await test('已经是 All / 显式分区 / 无分区：一开始就不遮挡（�
         assert.strictEqual(guardOn(env), false, c.url + ' 不应遮挡');
         assert.strictEqual(env.nav.length, 0, c.url + ' 不应导航');
     }
+});
+
+await test('无分区组：确认窗口内不导航，窗口过后定论 no-sections 且解除遮挡', async () => {
+    /* SPA 从详情页返回社区是分阶段渲染的（外壳先到、分区组后到），所以「无分区」不能凭
+     * 外壳出现就定论。冷启动仍会先挂遮挡（v1.0.10 的闪烁修复），但绝不导航；确认窗口过后
+     * 若确实没有分区组，必须解除遮挡并停手。 */
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: null, shell: true });
+    assert.strictEqual(env.nav.length, 0, '确认窗口内不应导航');
+    assert.ok(await until(() => status(env).section === 'no-sections', 2600),
+        '确认窗口过后应定论 no-sections，实际 ' + status(env).section + ' / ' + status(env).reason);
+    assert.strictEqual(env.nav.length, 0, '定论无分区后仍不应导航');
+    assert.strictEqual(guardOn(env), false, '定论无分区后必须解除遮挡');
+    assert.strictEqual(guardStyle(env), null, '样式表也要撤掉');
+});
+
+await test('长轮询页面（readyState 一直是 interactive）：确认窗口的三倍后仍要定论 no-sections', async () => {
+    /* 站点存在长连接/长轮询页面，readyState 可能长时间停在 interactive。
+     * 旧判定把 readyState === 'complete' 当必要条件，这类页面永远定不了论，
+     * 于是一路耗到 15s 预算超时，期间遮挡一直挂着（用户看到空白/遮罩）。 */
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/', canonical: 'https://thunderstore.io/c/gtfo/', sections: null, shell: true, noSections: 200, budget: 8000 });
+    Object.defineProperty(env.d, 'readyState', { get: () => 'interactive', configurable: true });
+    assert.strictEqual(env.d.readyState, 'interactive');
+    assert.ok(await until(() => status(env).section === 'no-sections', 2400),
+        'readyState 停在 interactive 时也必须在三倍窗口后定论，实际 ' + status(env).section + ' / ' + status(env).reason);
+    assert.strictEqual(env.nav.length, 0, '无分区不得导航');
+    assert.strictEqual(guardOn(env), false, '定论后必须解除遮挡');
 });
 
 await test('切路由 / pagehide / bfcache 都解除遮挡', async () => {
@@ -532,6 +593,59 @@ await test('SPA 跨路径：社区 A → 社区 B，各一次 replace', async ()
     await navigate(env, { url: '/c/valheim/', canonical: 'https://thunderstore.io/c/valheim/', sections: VALHEIM_SECTIONS, shell: true });
     assert.strictEqual(env.nav.length, 2, '实际 ' + env.nav.length);
     assert.strictEqual(status(env).target, '/c/valheim/?section=all');
+});
+
+await test('回归：从模组详情返回社区，分阶段渲染（外壳先到、分区组后到）仍补 section=all', async () => {
+    /* v1.0.15 的真实缺陷：详情页 → 面包屑返回社区，站点先渲染列表外壳与卡片、稍后才挂分区组。
+     * 旧判定「外壳已出现而仍无分区组 = 没有分区」在中间态成立，于是写下 decided 永久放弃改写，
+     * 返回后的列表就停在站点默认的第一档（Mods (excluding AI)）。
+     * 实机采样（headless Chrome，/c/gtfo/，三条返回路径一致）：t≈240ms 外壳已在、分区组 0 个；
+     * t≈390ms 分区组到位且选中项是第一档。见 docs/evidence/thunderstore-back-nav-v116.md。 */
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/?section=all', canonical: 'https://thunderstore.io/c/gtfo/', sections: allChecked(GTFO_SECTIONS), shell: true, guardNav: 5000 });
+    assert.strictEqual(env.nav.length, 0, '已是 All 时不应导航');
+    const before = env.nav.length;
+    /* 进入详情页：不是目标路由，模块停手 */
+    env.w.history.pushState({ key: 'detail-1', idx: 2 }, '', '/c/gtfo/p/BepInEx/BepInExPack_GTFO/');
+    render(env, { canonical: 'https://thunderstore.io/c/gtfo/p/BepInEx/BepInExPack_GTFO/', shell: false });
+    env.w.dispatchEvent(new env.w.PopStateEvent('popstate'));
+    await wait(200);
+    assert.strictEqual(status(env).section, 'unsupported', '详情页不应判定分区');
+    /* 点面包屑返回社区：阶段 A 只有外壳与卡片，分区组还没渲染 */
+    env.w.history.pushState({ key: 'back-1', idx: 3 }, '', '/c/gtfo/');
+    render(env, { canonical: 'https://thunderstore.io/c/gtfo/', shell: true });
+    env.w.dispatchEvent(new env.w.PopStateEvent('popstate'));
+    await wait(220);
+    assert.strictEqual(status(env).section, 'waiting',
+        '中间态必须等待，不得判 no-sections，实际 ' + status(env).section + ' / ' + status(env).reason);
+    assert.strictEqual(env.nav.length, before, '中间态不得导航');
+    /* 阶段 B：分区组随后渲染，选中项是站点默认的第一档 */
+    render(env, { canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true });
+    assert.ok(await until(() => env.nav.length === before + 1, 900),
+        '分区组到位后应补一次 section=all，实际导航 ' + (env.nav.length - before) + ' 次');
+    assert.strictEqual(status(env).target, '/c/gtfo/?section=all');
+});
+
+/* 反证：把「无分区确认窗口」压到 0（等价 v1.0.15 的旧判定），同一个返回路径必须失败。
+ * 没有这一条，上面那条用例只证明了「代码现在是这么写的」，不证明它挡住了真实缺陷。 */
+await test('反证：确认窗口为 0（旧判定）时，返回社区的中间态会被误判 no-sections', async () => {
+    const env = boot({ url: 'https://thunderstore.io/c/gtfo/?section=all', canonical: 'https://thunderstore.io/c/gtfo/', sections: allChecked(GTFO_SECTIONS), shell: true, guardNav: 5000, noSections: 0 });
+    assert.strictEqual(env.nav.length, 0);
+    env.w.history.pushState({ key: 'detail-r', idx: 2 }, '', '/c/gtfo/p/BepInEx/BepInExPack_GTFO/');
+    render(env, { canonical: 'https://thunderstore.io/c/gtfo/p/BepInEx/BepInExPack_GTFO/', shell: false });
+    env.w.dispatchEvent(new env.w.PopStateEvent('popstate'));
+    await wait(200);
+    const before = env.nav.length;
+    env.w.history.pushState({ key: 'back-r', idx: 3 }, '', '/c/gtfo/');
+    render(env, { canonical: 'https://thunderstore.io/c/gtfo/', shell: true });
+    env.w.dispatchEvent(new env.w.PopStateEvent('popstate'));
+    await wait(220);
+    /* 旧判定在这里就写死 no-sections；随后分区组到来也不会再补 section=all */
+    assert.strictEqual(status(env).section, 'no-sections',
+        '旧判定应在此误判 no-sections（这条是反证的前提），实际 ' + status(env).section);
+    render(env, { canonical: 'https://thunderstore.io/c/gtfo/', sections: GTFO_SECTIONS, shell: true });
+    await wait(400);
+    assert.strictEqual(env.nav.length, before,
+        '旧判定下分区组到位也不应再导航——这正是用户看到的「停在模组（不含 AI）」');
 });
 
 await test('旧 DOM 竞态：canonical 仍是上一个路由时不导航，新树落地后只导航一次', async () => {

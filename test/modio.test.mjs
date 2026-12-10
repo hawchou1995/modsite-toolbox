@@ -1548,6 +1548,329 @@ await testAsync('v1.0.15：动态注入 / 节点复用 / 开关逐字还原', as
     dom.window.close();
 });
 
+/* ---------------- v1.0.16：列表页筛选面板（Required 组 / Type 新枚举） ---------------- */
+const MI_V116_LIST_HTML = `<!DOCTYPE html><html><body><main>
+  <div class="mod-border-theme-1"><div>
+    <button class="tw-w-full tw-text-left tw-p-4"><div class="tw-justify-between"><span class="tw-font-medium" id="grp-req">Required</span></div></button>
+    <div>
+      <label class="tw-group mod-input--text-size"><input type="radio"><span class="tw-flex tw-size-5"></span>
+        <span id="req-all" style="word-break: break-word;">RequiredByAll</span><span id="req-all-n">364</span></label>
+      <label class="tw-group mod-input--text-size"><input type="radio"><span class="tw-flex tw-size-5"></span>
+        <span id="req-opt" style="word-break: break-word;">Optional</span><span id="req-opt-n">2,735</span></label>
+    </div>
+  </div><div>
+    <button class="tw-w-full tw-text-left tw-p-4"><div class="tw-justify-between"><span class="tw-font-medium" id="grp-type">Type</span></div></button>
+    <div>
+      <label class="mod-button-transition"><input type="checkbox"><span id="type-auto">Auto-Verified</span></label>
+      <label class="mod-button-transition"><input type="checkbox"><span id="type-anim">Animation</span></label>
+    </div>
+  </div></div>
+  <p id="free-tag-plain">RequiredByAll</p>
+</main></body></html>`;
+
+/* ---------------- v1.0.16：详情页（依赖 / 右栏 / 讨论 / 相对时间） ---------------- */
+const MI_V116_MOD_HTML = `<!DOCTYPE html><html><body><main>
+  <div class="mod-text-p-md" id="dep-sentence">All dependencies need to be installed for this mod to work.</div>
+  <div class="mod-text-theme tw-relative tw-block tw-w-full">
+    <div class="tw-group tw-flex tw-flex-col"><div><div class="mod-bg-input-hover">
+      <span class="tw-flex tw-h-full tw-items-center tw-ml-3 tw-text-nowrap mod-text-p-xs" id="dep-sort-prefix">Sort: </span>
+      <select id="dep-sort">
+        <option selected value="downloads_total">Most popular</option>
+        <option value="date_updated">Date updated</option>
+        <option value="ratings_weighted_aggregate">Highest rated</option>
+        <option value="filesize">Filesize</option>
+        <option value="name">Alphabetical</option>
+      </select>
+    </div></div></div>
+  </div>
+  <div class="stats">
+    <header class="tw-pt-2 tw-px-4 mod-category-tag"><div><span id="rail-tags">Tags</span></div></header>
+    <header class="tw-pt-2 tw-px-4 mod-category-tag"><div><span id="rail-creators">Creators</span></div></header>
+    <header class="tw-pt-2 tw-px-4 mod-category-tag"><div><span id="rail-manual">Download files manually</span></div></header>
+  </div>
+  <div class="tw-relative">
+    <div id="comment-1">
+      <span class="tw-font-medium" id="comment-author">Rexamidalion</span>
+      <div class="tw-relative tw-w-fit tw-inline-block" id="t-27m">27m ago</div>
+      <div class="tw-relative tw-w-fit tw-inline-block" id="t-1h">1h ago</div>
+      <div class="tw-relative tw-w-fit tw-inline-block" id="t-2h">2h ago</div>
+      <div class="tw-relative tw-w-fit tw-inline-block" id="t-6mo">6mo ago</div>
+      <div class="tw-relative tw-w-fit tw-inline-block" id="t-2y6mo">2y 6mo ago</div>
+      <div class="tw-relative tw-w-fit tw-inline-block" id="t-1w">1w ago</div>
+      <div class="mod-content mod-view-text" id="comment-body">Reply posted 3d ago, Creators take note.</div>
+      <div><button id="reply-btn">Reply</button></div>
+      <textarea id="comment-input" placeholder="Add a comment..."></textarea>
+      <p id="ugc-ago">I last played 3d ago and 2y 6mo ago.</p>
+    </div>
+  </div>
+  <!-- 依赖卡片：真机结构是「卡片 <a> 里再套作者 <a>」，HTML 解析器会把外层锚点提前闭合，
+       那样时间节点就逃出了 a[href*="/m/"]，测不到真机路径。这里平铺 + 由下面
+       「依赖卡片真机结构」用例用 DOM API 重建真实嵌套关系。 -->
+  <div class="dep-row">
+    <a href="/g/drg/m/drglib" id="dep-card"><span class="tw-font-bold" id="dep-card-title">DRGLib</span></a>
+    <a href="/g/drg/u/samamstar"><span class="tw-font-medium" id="dep-card-author">samamstar</span></a>
+    <span class="tw-text-nowrap tw-text-dark-text tw-opacity-70 tw-text-xs" id="dep-card-time"> Updated
+      <div class="tw-relative tw-w-fit tw-inline-block" id="dep-card-ago">2y 6mo</div> ago </span>
+    <button><span id="dep-card-sub">Subscribe</span></button>
+  </div>
+</main></body></html>`;
+
+/* ---------------- 依赖卡片：真机结构（时间节点在卡片锚点内） ----------------
+ * 实测 DOM（$PI_SCRATCH_DIR/mo-v116c.json，mod.io 依赖页）：
+ *   <a href="/g/drg/m/drglib" class="…"> <img> <div class="tw-space-y-1">
+ *     <span>DRGLib</span> <div class="tw-hidden xs:tw-flex tw-space-x-2">
+ *       <a href="/g/drg/u/samamstar"><span>samamstar</span></a>
+ *       <span class="…"> • </span>
+ *       <span class="tw-text-nowrap tw-text-dark-text tw-opacity-70 tw-text-xs"> Updated
+ *         <div class="tw-relative tw-w-fit tw-inline-block">2y 6mo</div> ago </span>
+ *   …
+ * 这是**锚点套锚点**：HTML 解析器（含 jsdom 的 innerHTML）遇到内层 <a> 会提前闭合外层，
+ * 时间 span 就逃出 a[href*="/m/"]，于是用 innerHTML 写的夹具永远测不到真机路径
+ * （这正是 v1.0.16 code review 抓到的假绿）。真实页面由框架用 DOM API 构建，
+ * 嵌套是合法的，所以这里也用 DOM API 重建。
+ */
+function depCardDom() {
+    const dom = new JSDOM('<!DOCTYPE html><html><body><main id="root"></main></body></html>', {
+        url: 'https://mod.io/g/drg/m/x', runScripts: 'outside-only', pretendToBeVisual: true,
+    });
+    const d = dom.window.document;
+    const card = d.createElement('a');
+    card.href = '/g/drg/m/drglib';
+    card.id = 'dep-card';
+    const box = d.createElement('div');
+    const title = d.createElement('span');
+    title.className = 'tw-font-bold tw-px-2';
+    title.textContent = 'DRGLib';
+    const meta = d.createElement('div');
+    meta.className = 'tw-hidden xs:tw-flex tw-space-x-2';
+    const author = d.createElement('a');
+    author.href = '/g/drg/u/samamstar';
+    const authorName = d.createElement('span');
+    authorName.textContent = 'samamstar';
+    author.appendChild(authorName);
+    const time = d.createElement('span');
+    time.className = 'tw-text-nowrap tw-text-dark-text tw-opacity-70 tw-text-xs';
+    time.appendChild(d.createTextNode(' Updated '));
+    const rel = d.createElement('div');
+    rel.className = 'tw-relative tw-w-fit tw-inline-block';
+    rel.textContent = '2y 6mo';
+    time.appendChild(rel);
+    time.appendChild(d.createTextNode(' ago '));
+    meta.appendChild(author);
+    meta.appendChild(time);
+    box.appendChild(title);
+    box.appendChild(meta);
+    card.appendChild(box);
+    d.getElementById('root').appendChild(card);
+    return { dom, d, card, title, authorName, time, rel };
+}
+
+/* 账户抽屉（登录态实取 DOM，见 docs/evidence/modio-v116-probe.md「账户抽屉」一节） */
+const MI_V116_DRAWER_HTML = `<!DOCTYPE html><html><body><main>
+  <div role="menu" id="account-drawer">
+    <div class="tw-p-5 md:tw-pt-8">
+      <a href="/g/drg/u/rexamidalion" id="drawer-avatar">
+        <img alt="User avatar" src="avatar.png">
+        <div>
+          <p class="tw-font-bold tw-text-md tw-truncate tw-max-w-40" id="drawer-username">Rexamidalion</p>
+          <p class="tw-font-normal tw-opacity-70" id="drawer-view-profile">View profile</p>
+        </div>
+      </a>
+      <ul class="tw-w-full tw-mb-6 tw-font-medium tw-space-y-3">
+        <li><p class="tw-uppercase tw-font-normal tw-opacity-50 tw-mb-6" id="drawer-label">My account</p></li>
+        <li><a href="/me/account"><span id="drawer-general">General settings</span></a></li>
+        <li><a href="/me/privacy"><span id="drawer-privacy">Privacy</span></a></li>
+        <li><a href="/me/access"><span id="drawer-access">Access</span></a></li>
+      </ul>
+      <button id="drawer-logout"> Log out </button>
+    </div>
+  </div>
+  <div class="tw-relative"><div class="tw-fixed tw-pointer-events-none">
+    <div class="tw-rounded tw-shadow-md tw-font-normal" id="avatar-tooltip">My account</div></div></div>
+</main></body></html>`;
+
+await testAsync('mod.io v1.0.16 列表页：筛选面板 Required 组与 Type 新枚举中文化，计数与正文同形词不动', async () => {
+    const dom = boot(MI_V116_LIST_HTML, 'https://mod.io/g/drg/m');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    await wait(120);
+    const T = id => d.getElementById(id).textContent.trim();
+    assert.strictEqual(T('grp-req'), '必需', '第四组标题 Required 未翻译');
+    assert.strictEqual(T('grp-type'), '类型', 'Type 组标题回归失败');
+    assert.strictEqual(T('req-all'), '全部必需', 'RequiredByAll 未翻译');
+    assert.strictEqual(T('req-all-n'), '364', 'Required 组计数被改动');
+    assert.strictEqual(T('req-opt'), '可选', 'Optional 未翻译');
+    assert.strictEqual(T('req-opt-n'), '2,735', 'Optional 计数被改动');
+    assert.strictEqual(T('type-auto'), '自动验证', 'Type 组 Auto-Verified 未翻译');
+    assert.strictEqual(T('type-anim'), '动画', 'Type 组 Animation 未翻译');
+    /* 负例：同类结构外的同形文本（正文）不翻 */
+    assert.strictEqual(T('free-tag-plain'), 'RequiredByAll', '面板外的同形正文不得翻译');
+    api.setEnabled(false);
+    assert.strictEqual(T('grp-req'), 'Required', '关闭后组标题未还原');
+    assert.strictEqual(T('req-all'), 'RequiredByAll', '关闭后 RequiredByAll 未还原');
+    api.setEnabled(true);
+    assert.strictEqual(T('req-all'), '全部必需', '再次开启未恢复');
+    dom.window.close();
+});
+
+await testAsync('mod.io v1.0.16 详情页：依赖说明/排序/右栏标题/相对时间缩写/Reply/占位文案中文化，UGC 与 href 不动', async () => {
+    const dom = boot(MI_V116_MOD_HTML, 'https://mod.io/g/drg/m/rebindable-perks');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    await wait(120);
+    const T = id => d.getElementById(id).textContent.replace(/\s+/g, ' ').trim();
+
+    /* 依赖页说明句 + 前缀 */
+    assert.strictEqual(T('dep-sentence'), '本模组的全部依赖项都必须安装才能生效。', '依赖页说明句未翻译');
+    assert.strictEqual(T('dep-sort-prefix'), '排序：', '依赖排序前缀未翻译');
+
+    /* 依赖排序是自定义外观的原生 select：枚举中文化，option value 一位不动 */
+    assert.deepStrictEqual([...d.getElementById('dep-sort').options].map(o => o.textContent.trim()),
+        ['最受欢迎', '更新日期', '评分最高', '文件大小', '按名称排序'], '依赖排序枚举未翻译');
+    assert.deepStrictEqual([...d.getElementById('dep-sort').options].map(o => o.value),
+        ['downloads_total', 'date_updated', 'ratings_weighted_aggregate', 'filesize', 'name'],
+        '依赖排序 option value 被改写');
+
+    /* 右栏分组标题（DOM 是 Title Case，CSS 才转大写） */
+    assert.strictEqual(T('rail-tags'), '标签', '右栏 Tags 未翻译');
+    assert.strictEqual(T('rail-creators'), '创作者', '右栏 Creators 未翻译');
+    assert.strictEqual(T('rail-manual'), '手动下载文件', '右栏 Download files manually 未翻译');
+
+    /* 相对时间缩写与复合形态 */
+    assert.strictEqual(T('t-27m'), '27 分钟前', '27m ago 未翻译');
+    assert.strictEqual(T('t-1h'), '1 小时前', '1h ago 未翻译');
+    assert.strictEqual(T('t-2h'), '2 小时前', '2h ago 未翻译');
+    assert.strictEqual(T('t-6mo'), '6 个月前', '6mo ago 未翻译');
+    assert.strictEqual(T('t-2y6mo'), '2 年 6 个月前', '复合 2y 6mo ago 未翻译');
+    assert.strictEqual(T('t-1w'), '1 周前', '1w ago 未翻译');
+    /* 依赖卡片：时间容器在卡片锚点内（默认整棵保护），由 allow 单独放行 */
+    assert.strictEqual(T('dep-card-time'), '更新于 2 年 6 个月前', '依赖卡片 Updated 2y 6mo ago 未翻译');
+
+    /* 讨论区：placeholder 走属性通道，Reply 是动作按钮 */
+    assert.strictEqual(d.getElementById('comment-input').getAttribute('placeholder'), '添加评论…',
+        '讨论区输入框 placeholder 未翻译');
+    assert.strictEqual(T('reply-btn'), '回复', '评论动作 Reply 未翻译');
+
+    /* 负例：评论正文（UGC）、作者名、正文里的同形时间串、依赖卡片标题与作者都不动 */
+    assert.strictEqual(T('comment-body'), 'Reply posted 3d ago, Creators take note.', '评论正文不得翻译');
+    assert.strictEqual(T('comment-author'), 'Rexamidalion', '评论作者名不得翻译');
+    assert.strictEqual(T('ugc-ago'), 'I last played 3d ago and 2y 6mo ago.', '正文里的同形时间不得翻译');
+    assert.strictEqual(T('dep-card-title'), 'DRGLib', '依赖卡片标题不得翻译');
+    assert.strictEqual(T('dep-card-author'), 'samamstar', '依赖卡片作者不得翻译');
+    assert.strictEqual(T('dep-card-sub'), '订阅', '依赖卡片 Subscribe 按钮未被翻译');
+    assert.strictEqual(d.getElementById('dep-card').getAttribute('href'), '/g/drg/m/drglib',
+        '依赖卡片 href 被改动');
+
+    /* 关闭开关逐字还原 */
+    api.setEnabled(false);
+    assert.strictEqual(T('t-27m'), '27m ago', '关闭后相对时间未还原');
+    assert.strictEqual(T('dep-card-time'), 'Updated 2y 6mo ago', '关闭后卡片时间未还原');
+    assert.strictEqual(T('reply-btn'), 'Reply', '关闭后 Reply 未还原');
+    assert.strictEqual(T('rail-creators'), 'Creators', '关闭后右栏标题未还原');
+    assert.strictEqual(d.getElementById('comment-input').getAttribute('placeholder'), 'Add a comment...',
+        '关闭后 placeholder 未还原');
+    api.setEnabled(true);
+    assert.strictEqual(T('t-27m'), '27 分钟前', '再次开启未恢复相对时间');
+    dom.window.close();
+});
+
+await testAsync('mod.io v1.0.16 账户抽屉：My account / View profile / General settings / Privacy / Access / Log out 中文化，用户名不动', async () => {
+    const dom = boot(MI_V116_DRAWER_HTML, 'https://mod.io/g/drg/m/cosmetic-restriction-remover');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    await wait(120);
+    const T = id => d.getElementById(id).textContent.trim();
+    assert.strictEqual(T('drawer-label'), '我的账户', '抽屉 MY ACCOUNT（My account）未翻译');
+    assert.strictEqual(T('drawer-view-profile'), '查看个人资料', '抽屉 View profile 未翻译');
+    assert.strictEqual(T('drawer-general'), '常规设置', '抽屉 General settings 未翻译');
+    assert.strictEqual(T('drawer-privacy'), '隐私', '抽屉 Privacy 未翻译');
+    assert.strictEqual(T('drawer-access'), '访问权限', '抽屉 Access 未翻译');
+    assert.strictEqual(T('drawer-logout'), '退出登录', '抽屉 Log out 未翻译');
+    assert.strictEqual(T('avatar-tooltip'), '我的账户', '左轨头像 tooltip My account 未翻译');
+    /* 负例：用户名（UGC）与头像链接落点一个字节都不动 */
+    assert.strictEqual(T('drawer-username'), 'Rexamidalion', '抽屉里的用户名不得翻译');
+    assert.strictEqual(d.getElementById('drawer-avatar').getAttribute('href'), '/g/drg/u/rexamidalion',
+        '头像链接落点被改动');
+    api.setEnabled(false);
+    assert.strictEqual(T('drawer-label'), 'My account', '关闭后抽屉分组标题未还原');
+    assert.strictEqual(T('drawer-logout'), 'Log out', '关闭后 Log out 未还原');
+    assert.strictEqual(T('avatar-tooltip'), 'My account', '关闭后头像 tooltip 未还原');
+    api.setEnabled(true);
+    assert.strictEqual(T('drawer-logout'), '退出登录', '再次开启未恢复抽屉');
+    dom.window.close();
+});
+
+/* ---------------- v1.0.16 code review B1：真机嵌套依赖卡片的回归 ----------------
+ * 用 DOM API 重建真机结构（锚点套锚点），因为 innerHTML 会提前闭合外层 <a>，
+ * 那样时间节点逃出 a[href*="/m/"]，测的是一条真机上不存在的路径。
+ * 断言三件事：
+ *   ① 结构守卫：时间容器**确实**落在卡片锚点内（否则这条用例又是假绿）；
+ *   ② 正面：Updated 2y 6mo ago → 更新于 2 年 6 个月前；
+ *   ③ 负例：标题 DRGLib 与作者 samamstar（硬 UGC）一个字节都不动，href 不变。 */
+await testAsync('mod.io v1.0.16 B1 回归：真机嵌套依赖卡片（时间在 a[href*="/m/"] 内）仍能中文化且不穿透 UGC', async () => {
+    const { dom, d, card, title, authorName, time, rel } = depCardDom();
+    dom.window.eval(CODE);
+    const api = dom.window.__MODS_ZH__;
+    await wait(200);
+    const txt = el => el.textContent.replace(/\s+/g, ' ').trim();
+
+    /* ① 结构守卫：没有这一条，后面的断言可能又在测一条假路径 */
+    assert.ok(time.closest('a[href*="/m/"]'), '夹具结构失真：时间容器没落在卡片锚点内');
+    assert.strictEqual(card.getAttribute('href'), '/g/drg/m/drglib', '卡片 href 被改动');
+
+    /* ② 正面：raw 通道 + allow 在 ignore 区里仍然生效 */
+    assert.strictEqual(txt(time), '更新于 2 年 6 个月前', '嵌套卡片里的 Updated 2y 6mo ago 未翻译');
+    assert.strictEqual(txt(rel), '2 年 6 个月', '嵌套卡片里的 2y 6mo 未翻译');
+
+    /* ③ 负例：硬 UGC 不被 allow 穿透 */
+    assert.strictEqual(txt(title), 'DRGLib', '依赖卡片标题（UGC）不得翻译');
+    assert.strictEqual(txt(authorName), 'samamstar', '依赖卡片作者（UGC）不得翻译');
+
+    /* 关闭开关逐字还原 */
+    api.setEnabled(false);
+    assert.strictEqual(txt(time), 'Updated 2y 6mo ago', '关闭后嵌套卡片时间未还原');
+    api.setEnabled(true);
+    assert.strictEqual(txt(time), '更新于 2 年 6 个月前', '再次开启未恢复嵌套卡片时间');
+    dom.window.close();
+});
+
+/* ---------------- v1.0.16 code review B2：用户输入区永不被改写 ----------------
+ * 缺陷成因：规则 allow 会并进全局 allow 并集（engine 的 scopedAllowSelector），
+ * 旧规则写 allow: 'textarea, [placeholder]' 就让**所有** textarea 变成放行区；
+ * 而文本通道原本只查 protectedNodes / originals，不查 SKIP_TAGS，
+ * 于是用户在评论框里敲出的、与词库同形的草稿会被改写。
+ * 修法两道：引擎文本通道硬挡 SKIP_TAGS/contenteditable；规则 allow 收窄为 [placeholder]。 */
+await testAsync('mod.io v1.0.16 B2 回归：textarea 内的用户草稿与同形词永不被改写（placeholder 仍翻）', async () => {
+    const dom = boot(MI_V116_MOD_HTML, 'https://mod.io/g/drg/m/rebindable-perks');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    await wait(120);
+
+    /* 模拟用户正在输入的草稿，取**这条规则 dict 里的那条词**。
+     * 关键点：ignore 区的文本本来就走不到全局词库（translateTextNode 里
+     * `if (!hit && !ignored) hit = lookup(key)`），所以随便填个 Reply 测不出来；
+     * 真正的暴露面是「规则自己 dict 覆盖的词」——旧 allow 写了裸 textarea，
+     * lookupScoped 的 mayIgnore 分支就把草稿当成放行控件翻掉了。 */
+    const box = d.getElementById('comment-input');
+    box.textContent = 'Add a comment...';
+    const editor = d.createElement('div');
+    editor.setAttribute('contenteditable', 'true');
+    editor.id = 'draft-editor';
+    editor.textContent = 'Add a comment...';
+    box.parentElement.appendChild(editor);
+    await wait(200);
+
+    assert.strictEqual(box.textContent, 'Add a comment...', 'textarea 内的用户草稿被改写');
+    assert.strictEqual(d.getElementById('draft-editor').textContent, 'Add a comment...',
+        'contenteditable 内的用户草稿被改写');
+    /* 属性通道不受影响：占位文案照翻 */
+    assert.strictEqual(box.getAttribute('placeholder'), '添加评论…', '占位文案未翻译（属性通道被误伤）');
+    /* 词库同形词在普通容器里仍然要翻，证明这条测试不是靠整体关掉翻译通过的 */
+    assert.strictEqual(d.getElementById('reply-btn').textContent.trim(), '回复',
+        '评论动作 Reply 未翻译（对照组失败）');
+    dom.window.close();
+});
+
 console.log('\n' + passed + ' passed, ' + failures.length + ' failed');
 if (failures.length) {
     for (const f of failures) console.error('\n--- ' + f.name + '\n' + (f.error && f.error.stack || f.error));

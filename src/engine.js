@@ -17,8 +17,16 @@ const CONFIG = {
     ATTRS: ['placeholder', 'aria-label', 'title'], // 属性翻译白名单
     SKIP_TAGS: ['SCRIPT', 'STYLE', 'NOSCRIPT', 'CODE', 'PRE', 'KBD',
         'TEXTAREA', 'SVG', 'CANVAS', 'TEMPLATE', 'IFRAME'],
-    DEBOUNCE: 80,
-    // 依赖「父容器完整文本」才能判定的条目：文本/属性就地改写时按最近的上下文容器补一次
+    /* 防抖窗口。可被 window 覆盖：时序测试要证明「首批翻译没等防抖」，
+     * 若断言上限与被测量是同一个常量，机器一抖就误报。测试把它放大到 1000ms，
+     * 再用远小于它的上限断言，余量才真实存在。 */
+    DEBOUNCE: (() => {
+        try {
+            const v = Number(window.__MODS_ZH_DEBOUNCE_MS__);
+            if (v >= 0) return v;
+        } catch (e) { /* 无 window */ }
+        return 80;
+    })(),
     // 依赖「父容器完整文本」才能判定的条目：文本/属性就地改写时按最近的上下文容器补一次
     CONTEXT_SELECTOR: '.package-count, .result-count, .tabs-item, .page-header__heading, ' +
         '[class*="package-listing-sidebar__content"], .footer-copyright__footnote',
@@ -205,6 +213,15 @@ function translateScopedRaw(node, el) {
             if (blocked) continue;
         }
         if (rule.include && !scopedIncludeHit(host, rule.include)) continue;
+        /* 与 lookupScoped 同口径：落在 ignore 区时必须被 allow 点名，硬 UGC 永远优先。
+         * 硬 UGC 判定放在 allow 之前——allow 不能穿透 UGC，这是全仓一致的原则。 */
+        if (isIgnored(el)) {
+            if (!rule.allow) continue;
+            if (siteHardUgcHit(el)) continue;
+            let ok = false;
+            try { ok = !!el.closest(rule.allow); } catch (e) { ok = false; }
+            if (!ok) continue;
+        }
         for (const [re, to] of rule.rawPatterns) {
             if (!re.test(raw)) continue;
             const out = raw.replace(re, to);
@@ -375,8 +392,19 @@ function translateTextNode(node) {
     if (!key) return false;
 
     const parent = node.parentElement;
-    // 上下文 raw 规则（固定前缀 + 需逐字节保留的值）优先；忽略区域不参与
-    if (!isIgnored(parent) && translateScopedRaw(node, parent)) return true;
+    /* 硬闸：SKIP_TAGS（textarea / pre / code / kbd …）与可编辑区里的**文本节点**永不翻译。
+     * 这些标签是用户输入区或代码区，站点规则里的 allow 只用于属性通道（例如讨论区
+     * placeholder），不能把它变成「文本也能改」的通行证——否则某条规则写了
+     * allow: 'textarea' 就会让全局 allow 并集覆盖所有 textarea，用户正在输入的草稿
+     * 一旦与词库同形就被改写（v1.0.16 code review B2）。属性通道在 scanRoot 里单独
+     * 走 textareaAllowHit，不受这里影响。 */
+    if (parent && (parent.isContentEditable || CONFIG.SKIP_TAGS.indexOf(parent.tagName) !== -1)) return false;
+    /* 上下文 raw 规则（固定前缀 + 需逐字节保留的值）优先。
+     * ignore 区不再一律拒绝：与 lookupScoped 的 mayIgnore 分支保持同一口径——
+     * 只有被该规则 allow 精确点名、且不在硬 UGC 里的节点才放行。否则像「依赖卡片
+     * 的时间节点在 a[href*="/m/"] 卡片锚点内」这种情形，raw 规则会永远够不着，
+     * allow 成了死配置（卡片上的 Updated / ago 会一直显示英文）。 */
+    if (translateScopedRaw(node, parent)) return true;
     /* 顺序：上下文规则优先、全局词库兜底。同一串在固定 UI 容器里可能是站点枚举
      * （Thunderstore 分类 Cards → 卡牌），在别处是同形的展示控件 header（Cards → 卡片）；
      * 反过来先查全局字典会把枚举吃掉，前面的 scoped 规则就形同虚设。 */
@@ -402,10 +430,11 @@ function translateTextNode(node) {
         }
     }
 
+    /* 这里已经覆盖「原文即译文」的全部情形（code review N10：原先下面还有一行
+     * `if (State.scoped.length && hit === key) return false;` 永远不可达——
+     * 非 authorPrefix 的 hit===key 在这里就被挡下，authorPrefix 的 hit 恒含「作者」
+     * 不可能等于 key，已删除以免误以为它承担了该语义）。 */
     if (!hit || (!authorPrefix && hit === key)) return false;
-    /* 上下文规则明确声明「原文即译文」（Thunderstore 分区/分类里的品牌名）时，
-     * 该文本已经在正确的固定 UI 位置，不再做任何改写。 */
-    if (State.scoped.length && hit === key) return false;
     // 硬 UGC 无论是否在放行容器里都保持原文
     if (siteHardUgcHit(parent)) return false;
     // 放行只对带 allow 的上下文规则成立；其他情况仍按原 ignore 口径拒绝
@@ -450,7 +479,12 @@ function translateAttributes(el) {
         }
         const key = normalize(raw);
         if (!key) continue;
-        const hit = lookup(key) || lookupScoped(el, key, false);
+        /* 硬 UGC 先行（code review N9）：文本通道在改写前无条件判 siteHardUgcHit，
+         * 属性通道原本完全没有这一层——站点硬 UGC 元素上的 title / aria-label
+         * （例如卡片标题链接）会被词库命中改写。这里与文本通道同口径挡下。 */
+        if (siteHardUgcHit(el)) continue;
+        /* 顺序与文本通道一致：上下文规则优先、全局兜底（原先反着写）。 */
+        const hit = lookupScoped(el, key, false) || lookup(key);
         if (!hit || hit === key) continue;
         // Also honor ignore selectors on the attribute host itself, without suppressing textarea placeholders.
         if ((isIgnored(el) && el.tagName !== 'TEXTAREA') || isIgnored(el.parentElement)) continue;
@@ -784,10 +818,31 @@ function scanRoot(root) {
     if (root.querySelectorAll) {
         const sel = CONFIG.ATTRS.map(a => '[' + a + ']').join(',');
         for (const el of root.querySelectorAll(sel)) {
-            if (isIgnored(el)) continue;
+            /* 默认整元素跳过（含 TEXTAREA）；唯一的例外是「站点规则显式 allow 了它」的 textarea：
+             * 讨论区 / 评论框的占位文案是站方固定 UI（mod.io 的 Add a comment...），
+             * 但 textarea 同时是用户输入区，所以只有规则用 allow 精确点名时才走属性通道，
+             * 正文与 value 一个字节都不动。未点名的 textarea 仍整元素跳过（既有口径与用例不变）。 */
+            if (isIgnored(el) && !(el.tagName === 'TEXTAREA' && textareaAllowHit(el))) continue;
             translateAttributes(el);
         }
     }
+}
+
+/* textarea 属性通道的放行判定：当前页型必须有一条 scoped 规则，同时满足
+ *   ① 规则的 selector 命中该元素（说明这条规则就是为这个控件写的）；
+ *   ② 规则声明了 allow 且该元素被 allow 点名（与 ignore 区的放行语义一致）。
+ * 这样「讨论区占位文案」这类站方控件可以翻，站点其它 textarea（含弹层里的）依旧不动。 */
+function textareaAllowHit(el) {
+    if (!el || !State.scoped.length || typeof el.closest !== 'function') return false;
+    for (const rule of State.scoped) {
+        if (!rule.allow) continue;
+        try {
+            if (!el.closest(rule.selector)) continue;
+            if (!el.closest(rule.allow)) continue;
+        } catch (e) { continue; }
+        return true;
+    }
+    return false;
 }
 
 function schedule() {

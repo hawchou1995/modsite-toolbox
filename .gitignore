@@ -6,4 +6,8 @@ Thumbs.db
 .vscode/
 .idea/
 
+# 工具链与代理的临时产物（工作区卫生，不参与分发）
+Temp/
+.pi/
+
 # 构建产物需要随仓库发布（raw.githubusercontent 的 updateURL 指向它），故不忽略 dist/

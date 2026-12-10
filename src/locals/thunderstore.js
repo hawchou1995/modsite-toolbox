@@ -634,8 +634,8 @@ SITES.push({
              * <span class="empty-state__title">It's empty in here</span>
              * <span class="empty-state__message">Team <名称> hasn't uploaded any mods …</span>
              * 团队名走 patterns 的完整锚定规则，只换模板文字。 */
-            'No results': '没有结果',
-            'No results found': '没有找到结果',
+            'No results': '未找到结果',
+            'No results found': '未找到结果',
             "It's empty in here": '空空如也',
             'Be the first to upload a mod!': '成为第一个上传模组的人！',
             'Make sure all keywords are spelled correctly or try different search parameters.':
@@ -1036,10 +1036,14 @@ SITES.push({
             },
         },
         {
-            /* legacy 版触发器没有 .package-listing__management 外壳，自带 aria-label="Manage Package"：
-             * 用它自身做锚点翻 aria-label（只有这一个元素命中，别处同名 aria-label 也是同一个按钮）。 */
+            /* legacy 版触发器没有 .package-listing__management 外壳，自带 aria-label="Manage Package"。
+             * 锚点必须写**双态**（code review N8）：这条规则的锚点本身就是被翻译的属性，
+             * 一旦 aria-label 先被改成「管理模组」，`[aria-label="Manage Package"]` 就不再命中，
+             * 同一颗按钮里的可见文本 ` Manage Package` 会永久留在英文
+             * （增量扫描 scanRoot(button) 时属性通道先跑，顺序恰好触发）。
+             * 双态写法与 INCLUDE_TARGETS 的既有口径一致，重扫/开关往返都稳定。 */
             pages: ['package'],
-            selector: '[aria-label="Manage Package"]',
+            selector: '[aria-label="Manage Package"], [aria-label="管理模组"]',
             dict: { 'Manage Package': '管理模组' },
         },
         /* 已弃用提示条：<div class="alert alert--variant--warning"><span class="alert__content">…</span></div>

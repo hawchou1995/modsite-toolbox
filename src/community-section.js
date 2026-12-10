@@ -50,7 +50,28 @@
 
 const SECTION_KEY = 'section';
 const SECTION_CATEGORY_KEYS = ['includedcategories', 'excludedcategories'];
-const SECTION_QUIET_MS = 160;         // SPA 后的 DOM 静默期（解析期不走这条）
+/* SPA 后的 DOM 静默期（解析期不走这条）。可被 window 覆盖：时序测试要证明
+ * 「解析期没走静默期」，若阈值与被测量是同一个常量，断言就没有余量，
+ * 机器负载一抖就误报。测试把它放大到 1000ms，再用远小于它的上限断言。 */
+const SECTION_QUIET_MS = (() => {
+    try {
+        const v = Number(window.__MODS_ZH_SECTION_QUIET_MS__);
+        if (v >= 0) return v;
+    } catch (e) { /* 无 window */ }
+    return 160;
+})();
+/* 「本页没有分区组」的确认窗口：SPA 从模组详情页返回社区时，站点分阶段渲染
+ * （先出列表外壳与卡片，分区组稍后才挂上）。只凭「外壳已出现」就定论会把这种
+ * 中间态误判成 no-sections，而 no-sections 一旦写进 decided 就永久放弃改写，
+ * 结果是返回社区后仍按站点默认的第一档（Mods (excluding AI)）展示。
+ * 因此「无分区」必须同时满足：文档已加载完成 + 外壳出现后再等这么久仍无分区组。 */
+const SECTION_NO_SECTIONS_GRACE_MS = (() => {
+    try {
+        const v = Number(window.__MODS_ZH_SECTION_NO_SECTIONS_MS__);
+        if (v >= 0) return v;
+    } catch (e) { /* 无 window */ }
+    return 900;
+})();
 const SECTION_SUMMARY_TEXT = /^(?:sections|分区)$/i;
 
 /* 遮挡（只在「已确认要改写成 All」时使用） */
@@ -95,8 +116,15 @@ const SECTION_BUDGET_MS = (() => {
 const CommunitySectionState = {
     site: null,
     enabled: true,
-    /** @type {Set<string>} 已判定过的 identity（pathname|history.state.key） */
-    decided: new Set(),
+    /** 本文档是否已做过一次目标路由判定（false = 冷启动解析期） */
+    attempted: false,
+    /** @type {Map<string, number>} identity -> 首次观察到「只有外壳、没有分区组」的时间 */
+    shellSeenAt: new Map(),
+    /** @type {Map<string, {section: string, reason: string, target: string}>} 已判定过的 identity
+     *  -> 终态。存终态而不是只存一个集合：700ms 的 watchUrl tick 会反复调用本函数，
+     *  若命中后只回一个通用的 done，no-sections / already-all 这类结论会被覆盖成 done，
+     *  状态就再也读不回来了（测试与诊断都受影响）。 */
+    decided: new Map(),
     /** @type {Map<string, string>} 社区 slug -> 真实手选的分区 value（'' = 第一档，站点删掉了参数） */
     manualSections: new Map(),
     /** 最近一次筛选区交互发生在哪个社区（清空筛选时只清该社区的手选记忆） */
@@ -109,6 +137,16 @@ const CommunitySectionState = {
     replaced: '',           // 最近一次发起 replace 的目标 URL（诊断用）
     status: { section: 'idle', reason: '', path: '', target: '' },
 };
+
+/** 记录某个 identity 的终态结论。700ms 的 watchUrl tick 会反复调用
+ *  sectionAttempt，命中后必须原样回报这条结论，不能退化成一个通用的 done。 */
+function sectionDecide(identity, section, reason, target) {
+    CommunitySectionState.decided.set(identity, {
+        section: section,
+        reason: reason,
+        target: target || '',
+    });
+}
 
 const SectionGuard = {
     style: null,
@@ -317,6 +355,9 @@ function sectionGuardArm(ms) {
     SectionGuard.timer = setTimeout(() => {
         SectionGuard.timer = 0;
         sectionGuardRelease('expiry');
+        /* 到点解除的同时清掉 entry：慢页面上分区组可能在 TTL 之后才渲染，
+         * 那时还要能凭同一个 identity 重新遮挡，否则 v1.0.10 修的闪烁会在这里复发。 */
+        SectionGuard.entry = '';
     }, ms);
 }
 
@@ -470,47 +511,60 @@ function sectionAttempt() {
     /* ① 显式非 all 的 section：历史条目/链接/书签优先，原样保留并记为显式选择 */
     if (parsed.section !== null && parsed.section !== '' && parsed.section !== 'all') {
         sectionManualSet(key, parsed.section);
-        CommunitySectionState.decided.add(identity);
+        sectionDecide(identity, 'explicit', 'URL 已有显式分区，保持原样', path);
         sectionStop();
         sectionGuardRelease('explicit-section');
         return sectionStatus('explicit', 'URL 已有显式分区，保持原样', path);
     }
     /* ② 空显式参数（?section=）：同样视为显式，不改写 */
     if (parsed.section === '') {
-        CommunitySectionState.decided.add(identity);
+        sectionDecide(identity, 'explicit', 'URL 有空显式 section 参数，保持原样', path);
         sectionStop();
         sectionGuardRelease('explicit-empty');
         return sectionStatus('explicit', 'URL 有空显式 section 参数，保持原样', path);
     }
     /* ③ 已经是 section=all（本模块签名或用户选择）：默认态，不动 */
     if (parsed.section === 'all') {
-        CommunitySectionState.decided.add(identity);
+        sectionDecide(identity, 'already-all', 'URL 已是 section=all，不改', path);
         sectionStop();
         sectionGuardRelease('already-all');
         return sectionStatus('already-all', 'URL 已是 section=all，不改', path);
     }
     /* ④ 有真实手选：保留（含手选回第一档后站点删掉参数的情况） */
     if (sectionManualGet(key) !== null) {
-        CommunitySectionState.decided.add(identity);
+        sectionDecide(identity, 'manual', '本社区有真实手选，保持原样', path);
         sectionStop();
         sectionGuardRelease('manual-section');
         return sectionStatus('manual', '本社区有真实手选，保持原样', path);
     }
-    if (CommunitySectionState.decided.has(identity)) {
+    const prior = CommunitySectionState.decided.get(identity);
+    if (prior) {
         sectionStop();
-        /* 已经发起 replace 时保持遮挡（导航还在路上）；否则这条历史条目无事可做，解除遮挡 */
-        if (!CommunitySectionState.navigating) sectionGuardRelease('done');
-        return sectionStatus('done', '本历史条目已判定过，不改', path);
+        /* 已经发起 replace 时保持遮挡（导航还在路上）；否则这条历史条目无事可做，解除遮挡。
+         * 回报的是当初记下的终态：no-sections / already-all 这类结论必须可重复读回，
+         * 不能被后续 tick 覆盖成 done（否则测试与诊断都看不到真实结论）。 */
+        /* reason 字段只记录「遮挡的生命周期原因」；终态名留在 status.section 里，
+         * 否则 guard.reason 会混装安装原因与终态名，答不出「为什么现在被遮着」。 */
+        if (!CommunitySectionState.navigating) sectionGuardRelease('decided');
+        return sectionStatus(prior.section, prior.reason, path, prior.target);
     }
     if (Date.now() > CommunitySectionState.deadline) {
-        CommunitySectionState.decided.add(identity);
+        sectionDecide(identity, 'timeout', '等待超时（DOM 没有出现可判定的分区组）', path);
         sectionStop();
         sectionGuardRelease('timeout');
         return sectionStatus('timeout', '等待超时（DOM 没有出现可判定的分区组）', path);
     }
 
-    /* 走到这里才确定「要改写成 All」：先上遮挡，再判定 */
-    sectionGuardInstall('parse', identity);
+    /* 遮挡时机分两种：
+     *   · 冷启动解析期（readyState=loading）：目标路由已确定无 section、无手选，SSR 里
+     *     第一档就是错的，立刻遮挡避免露出错误列表 —— 这是 v1.0.10 的闪烁修复。
+     *   · SPA 中间态（readyState 已完成）：分区组可能只是还没渲染，此时页面未必错，
+     *     遮挡会把正确内容藏起来。等到分区组出现、确认选中项不是 All 再挂。 */
+    /* 冷启动 = 本文档第一次判定目标路由。SPA 返回/切换时已判定过，分区组可能只是还没
+     * 渲染完，那种情况下不能提前遮挡（否则会把本来就正确的列表藏起来）。 */
+    const coldStart = !CommunitySectionState.attempted;
+    CommunitySectionState.attempted = true;
+    if (coldStart) sectionGuardInstall('parse', identity);
     if (!document.body) return sectionStatus('waiting', 'document.body 未就绪', path);
 
     /* 旧 DOM 竞态守卫，必须在任何「选中值」判定之前：
@@ -518,33 +572,68 @@ function sectionAttempt() {
      * dependants 页的 canonical 是所属包详情（parent），两种都算「本文档」；跨包/跨社区仍判 stale。 */
     const canonical = sectionCanonicalPath();
     if (!sectionCanonicalMatches(canonical, path)) {
+        /* 旧树竞态：URL 已经是目标路由，但 DOM 还是上一次路由的树。
+         * 这种情况下我们**已经确定**要改写成 All（目标路由无 section、无手选），
+         * 旧树里的列表不该被看到，因此照旧遮挡；只是还没法判定选中项。 */
+        sectionGuardInstall('stale', identity);
         sectionSchedule();
         return sectionStatus('stale', 'DOM 仍属于上一个路由（canonical 不匹配），等待新树', path);
     }
 
     const group = sectionFindGroup();
     if (!group) {
-        /* 计数容器已出现而仍无分区组：本页确实没有分区（站点 SSR 两个分区组都排在它之前） */
-        if (sectionListingShellSeen()) {
-            CommunitySectionState.decided.add(identity);
+        /* 没有分区组。SSR 冷启动时两个分区组都排在计数容器之前，所以「外壳已出现」
+         * 曾经足以定论；但 SPA 从模组详情页返回社区是分阶段渲染的——外壳与卡片先到、
+         * 分区组后到，那时若立刻判 no-sections，decided 会把它钉死，返回后的列表就
+         * 停在站点默认的第一档（Mods (excluding AI)）。
+         * 现在要求「文档加载完成 + 外壳出现后再过 SECTION_NO_SECTIONS_GRACE_MS 仍无分区组」
+         * 才认定为确实没有分区；中间态一律继续等待，且不写 decided。 */
+        if (!sectionListingShellSeen()) {
+            CommunitySectionState.shellSeenAt.delete(identity);
+            sectionSchedule();
+            return sectionStatus('waiting', '本页还没有带 All 的分区单选组', path);
+        }
+        const seenAt = CommunitySectionState.shellSeenAt.get(identity) || 0;
+        if (!seenAt) {
+            CommunitySectionState.shellSeenAt.set(identity, Date.now());
+            sectionSchedule();
+            return sectionStatus('waiting', '列表外壳已出现，等待分区组渲染', path);
+        }
+        /* 文档加载完成是「页面不会再长出分区组」的最强信号；但站点存在长轮询/长连接页面，
+         * readyState 可能长时间停在 interactive。因此加载完成只是充分条件之一，
+         * 不是必要条件：确认窗口过完、且已等满三倍窗口，同样定论（否则会一路耗到预算超时，
+         * 期间遮挡一直挂着）。 */
+        const elapsed = Date.now() - seenAt;
+        const settled = elapsed >= SECTION_NO_SECTIONS_GRACE_MS &&
+            (document.readyState === 'complete' || elapsed >= SECTION_NO_SECTIONS_GRACE_MS * 3);
+        if (settled) {
+            CommunitySectionState.shellSeenAt.delete(identity);
+            sectionDecide(identity, 'no-sections', '本页确实没有分区组（外壳出现后确认窗口内仍无），不改', path);
             sectionStop();
             sectionGuardRelease('no-sections');
-            return sectionStatus('no-sections', '本页没有分区组，不改', path);
+            return sectionStatus('no-sections', '本页确实没有分区组（外壳出现后确认窗口内仍无），不改', path);
         }
         sectionSchedule();
-        return sectionStatus('waiting', '本页还没有带 All 的分区单选组', path);
+        return sectionStatus('waiting', '分区组可能还在渲染，继续等待', path);
     }
+    /* 分区组出现了：清掉「只有外壳」的观察起点 */
+    CommunitySectionState.shellSeenAt.delete(identity);
     const checked = sectionCheckedValue(group);
     if (checked === null) {
         sectionSchedule();
         return sectionStatus('waiting', '分区单选组还没有选中项（等待解析完成）', path);
     }
     if (checked === 'all') {
-        CommunitySectionState.decided.add(identity);
+        sectionDecide(identity, 'already-all', '默认已经是 All，不改', path);
         sectionStop();
         sectionGuardRelease('already-all');
         return sectionStatus('already-all', '默认已经是 All，不改', path);
     }
+
+    /* 到这里才确定「当前是站点默认的第一档，需要改写成 All」：此刻挂遮挡，
+     * 把会显示错误状态的计数/列表/非 All 选中标签藏到 replace 生效为止。
+     * 放在这里而不是更早，是为了避免在「分区组还没渲染出来」的中间态遮挡正确内容。 */
+    sectionGuardInstall('parse', identity);
 
     /* 动手前最后一次核对：这期间站点/用户可能已经改了 URL 或换了节点 */
     const nowPath = sectionLivePath();
@@ -557,13 +646,13 @@ function sectionAttempt() {
     if (nowPath !== path) return sectionStatus('stale', '路径已变化，放弃本次', path);
     const nowParsed = sectionParseSearch(nowSearch);
     if (nowParsed.section !== null) {
-        CommunitySectionState.decided.add(identity);
+        sectionDecide(identity, 'explicit', '出现显式 section 参数，放弃本次', path);
         sectionStop();
         sectionGuardRelease('explicit');
         return sectionStatus('explicit', '出现显式 section 参数，放弃本次', path);
     }
     if (sectionManualGet(key) !== null) {
-        CommunitySectionState.decided.add(identity);
+        sectionDecide(identity, 'manual', '判定期间出现真实手选，放弃本次', path);
         sectionStop();
         sectionGuardRelease('manual-section');
         return sectionStatus('manual', '判定期间出现真实手选，放弃本次', path);
@@ -581,21 +670,24 @@ function sectionAttempt() {
         sectionGuardRelease('failed');
         return sectionStatus('failed', '读取 location 失败：' + String((e && e.message) || e), path);
     }
-    CommunitySectionState.decided.add(identity);
+    /* 终态必须在 replace **成功之后**才记为 applied：replace 可能抛错（被拦、
+     * 文档已卸载），若先记 applied，后续 tick 会一直回报「已改写」而 URL 从未变过，
+     * 且 decided 命中后不再重试，状态与事实脱节。 */
     CommunitySectionState.replaced = target;
     CommunitySectionState.navigating = true;
     sectionStop();
     /* 发起导航后继续遮挡，但只留一个兜底上限：导航若被取消（beforeunload 等）也会解除 */
     sectionGuardInstall('navigating', identity);
     sectionGuardArm(SECTION_GUARD_NAV_MS);
-    sectionStatus('applied', '已发起一次 replace，只追加 section=all（保留分类等查询值与 hash）', path, target);
     try {
         location.replace(target);
     } catch (e) {
+        CommunitySectionState.navigating = false;
         sectionGuardRelease('failed');
         return sectionStatus('failed', 'replace 失败：' + String((e && e.message) || e), path, target);
     }
-    return CommunitySectionState.status;
+    sectionDecide(identity, 'applied', '已发起一次 replace，只追加 section=all（保留分类等查询值与 hash）', target);
+    return sectionStatus('applied', '已发起一次 replace，只追加 section=all（保留分类等查询值与 hash）', path, target);
 }
 
 /** 路由变化入口（bootstrap 的 watchUrl tick 调用；测试也可直接调用） */
@@ -654,7 +746,7 @@ function communitySectionStatus() {
         target: st.target,
         replaced: CommunitySectionState.replaced,
         manualSections: Array.from(CommunitySectionState.manualSections.entries()),
-        decided: Array.from(CommunitySectionState.decided),
+        decided: Array.from(CommunitySectionState.decided.keys()),
         guard: { applied: SectionGuard.applied, reason: SectionGuard.reason },
         enabled: CommunitySectionState.enabled,
     };
@@ -678,6 +770,9 @@ function sectionWatchLifecycle() {
         sectionStop();
         sectionGuardRelease('bfcache');
         SectionGuard.entry = '';      // 恢复的是一条新机会：允许重新遮挡
+        /* bfcache 恢复的文档可能仍停在「要改写」的路径上：重置冷启动标记，
+         * 让它像冷启动一样立刻遮挡，而不是等分区组渲染完才遮。 */
+        CommunitySectionState.attempted = false;
         communitySectionSync();
     });
 }

@@ -155,7 +155,7 @@ await test('排序 portal 首次打开与关闭后重开都被翻译（同一 po
     const d = dom.window.document;
     const read = () => [...d.querySelectorAll('[id^="headlessui-listbox-options"] [role="option"]')]
         .map(o => norm(o.textContent));
-    assert.deepStrictEqual(read(), ['发布日期', '独立下载量', '最后更新', '模组名称', '文件大小', '最后评论']);
+    assert.deepStrictEqual(read(), ['发布日期', '独立下载量', '最后更新', '模组名称', '文件大小', '最新评论']);
 
     // 关闭下拉：React 卸载 portal 节点
     d.querySelector('[id^="headlessui-listbox-options"]').remove();
@@ -167,7 +167,7 @@ await test('排序 portal 首次打开与关闭后重开都被翻译（同一 po
     again.innerHTML = SORTS.map(x => '<div role="option"><span>' + x + '</span></div>').join('');
     d.body.appendChild(again);
     await wait(150);
-    assert.deepStrictEqual(read(), ['发布日期', '独立下载量', '最后更新', '模组名称', '文件大小', '最后评论']);
+    assert.deepStrictEqual(read(), ['发布日期', '独立下载量', '最后更新', '模组名称', '文件大小', '最新评论']);
     dom.window.close();
 });
 
@@ -180,7 +180,7 @@ await test('页头 GAMES 门户与页脚固定链接被翻译，计数保留', a
     }
     assert.ok(nav.includes('(5,854)'), '门户计数被改动 -> ' + nav);
     const foot = norm(d.querySelector('footer[aria-label="Desktop footer"]').textContent);
-    for (const zh of ['新模组', '热门模组', '趋势模组', '所有图片', '所有模组', '所有游戏', '所有合集']) {
+    for (const zh of ['新模组', '热门模组', '趋势模组', '所有图片', '全部模组', '所有游戏', '所有合集']) {
         assert.ok(foot.includes(zh), '页脚未翻译 ' + zh + ' -> ' + foot);
     }
     dom.window.close();
@@ -293,7 +293,7 @@ await test('门户/页脚 allow 不得穿过 UGC：详情链接、作者链接�
 
     const footTexts = texts(foot);
     assert.ok(footTexts.includes('新模组') && footTexts.includes('趋势模组'), '页脚固定链接未翻：' + JSON.stringify(footTexts));
-    assert.ok(footTexts.includes('所有模组'), '页脚 All mods 未翻');
+    assert.ok(footTexts.includes('全部模组'), '页脚 All mods 未翻');
     assert.strictEqual(norm(foot.querySelector('a[href="https://www.nexusmods.com/games/helldivers2/mods/123"]').textContent),
         'New mods', '页脚内模组详情链接被翻译');
     assert.strictEqual(norm(foot.querySelector('.markdown').textContent), 'New mods', '页脚内 markdown 被翻译');

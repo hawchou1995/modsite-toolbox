@@ -267,9 +267,10 @@ function nxSteamAffiliateCard(el) {
  * 旧窄条（div.bg-premium-weak）与页脚试用邀请块各有既有规则，互不替代；
  * 试用取消/到期与功能性下载控件不在卡内，不被标记。 */
 const NX_PREMIUM_HERO_SELECTOR = 'section[class~="justify-center"] div[class~="border-premium-moderate"]';
-/* CTA 标签中英双态：英文原文 + 本站词库里的两种译法（browse 页 Start free trial → 免费试用，
- * 实页部分位置已显示「开始免费试用」）。汉化开启后判定仍要成立。 */
-const NX_PREMIUM_HERO_LABELS = ['start free trial', '开始免费试用', '免费试用'];
+/* CTA 标签中英双态：英文原文 + 本站词库的唯一译法（browse 页与两处外壳的 Start free trial
+ * 都译作「免费试用」，见 nexus.js:1011 与 :2025）。汉化开启后判定仍要成立。
+ * 注：运行时先 .toLowerCase() 再 indexOf，所以本数组的英文项必须全小写。 */
+const NX_PREMIUM_HERO_LABELS = ['start free trial', '免费试用'];
 const NX_PREMIUM_HERO_TEXTS = [
     'try premium free to',
     'get fast downloads with premium',

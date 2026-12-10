@@ -326,20 +326,29 @@ const NX_MOD_UI_HTML = `<!DOCTYPE html><html><body>
   <article class="featured-article">Dwemer Man</article>
 </body></html>`;
 
-function boot(html, url) {
+/* winSetup 在脚本 eval 之前执行：时序夹具用它在 window 上放大防抖/静默期，
+ * 让断言上限与被测量解耦（否则阈值等于被测量，负载一抖就误报）。 */
+function boot(html, url, winSetup) {
     const dom = new JSDOM(html, { url, runScripts: 'outside-only', pretendToBeVisual: true });
+    if (winSetup) winSetup(dom.window);
     dom.window.eval(CODE);
     return dom;
 }
 
 /** 解析期夹具：先跑脚本（body 为空），再注入 body，模拟解析器把 HTML 逐段交给 DOM */
-function bootParse(html, url) {
+function bootParse(html, url, winSetup) {
     const dom = new JSDOM('<!DOCTYPE html><html><head><title>raw title</title></head><body></body></html>', {
         url, runScripts: 'outside-only', pretendToBeVisual: true,
     });
+
+    if (winSetup) winSetup(dom.window);
     dom.window.eval(CODE);
     return dom;
 }
+
+/* 时序夹具：把防抖放大到 1000ms，断言上限用 300ms。
+ * 阈值与被测量解耦后，「首批翻译没等防抖」才是一个有余量的断言。 */
+const slowDebounce = w => { w.__MODS_ZH_DEBOUNCE_MS__ = 1000; };
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let passed = 0;
@@ -672,7 +681,7 @@ await test('作者名等于 All/Cards/View/Deprecated 等词条时两种页头�
 await test('真实 Misc 空态与团队提示被翻译且保留团队名', async () => {
     const dom = boot(TS_AUTHOR_MISC_HTML, 'https://thunderstore.io/c/riskofrain2/p/Misc/');
     const d = dom.window.document;
-    assert.strictEqual(d.querySelector('.package-count').textContent, '没有结果');
+    assert.strictEqual(d.querySelector('.package-count').textContent, '未找到结果');
     assert.strictEqual(d.querySelector('.empty-state__title').textContent, '空空如也');
     assert.strictEqual(d.querySelector('.empty-state__message').textContent, '团队 Misc 还没有为该社区上传任何模组。');
 
@@ -685,7 +694,7 @@ await test('真实 Misc 空态与团队提示被翻译且保留团队名', async
         '<div class="empty-state"><span class="empty-state__message">Be the first to upload a mod!</span></div>';
     d.body.appendChild(late);
     await wait(300);
-    assert.strictEqual(late.querySelectorAll('.empty-state__title')[0].textContent, '没有找到结果');
+    assert.strictEqual(late.querySelectorAll('.empty-state__title')[0].textContent, '未找到结果');
     assert.ok(late.querySelectorAll('.empty-state__message')[0].textContent.includes('请确认所有关键词拼写正确'),
         late.querySelectorAll('.empty-state__message')[0].textContent);
     assert.strictEqual(late.querySelector('.no-result__button').textContent, '清除所有筛选');
@@ -1077,7 +1086,7 @@ await test('next Nexus 首页固定控件翻译且账户与动态条目原样保
     const text = d.body.textContent;
     for (const [source, translated] of [
         ['Welcome back,', '欢迎回来，'], ['My games', '我的游戏'], ['Tracking centre', '追踪中心'],
-        ['Download history', '下载历史记录'], ['My content', '我的内容'], ['Add game', '添加游戏'],
+        ['Download history', '下载历史'], ['My content', '我的内容'], ['Add game', '添加游戏'],
         ['Hot Collections', '热门合集'], ['Latest news', '最新消息'], ['All time', '所有时间'],
     ]) assert.ok(text.includes(translated), `${source} 未翻译：${text}`);
     assert.strictEqual(d.querySelector('.profile-name').textContent, 'SampleUser');
@@ -2259,7 +2268,7 @@ await test('重复扫描与 SPA 往返不改变"关闭期间站点新值"的结�
 /* ---- v1.0.10：解析期/动态首帧翻译（不依赖 DCL 与 80ms 防抖） ---- */
 
 await test('解析期首批翻译：Thunderstore 注入后的下一个任务内完成（不等 DCL/80ms）', async () => {
-    const dom = bootParse('', 'https://thunderstore.io/c/gtfo/');
+    const dom = bootParse('', 'https://thunderstore.io/c/gtfo/', slowDebounce);
     const d = dom.window.document;
     const t0 = Date.now();
     d.body.innerHTML = '<nav><a>Communities</a><a>Developers</a></nav>' +
@@ -2270,12 +2279,12 @@ await test('解析期首批翻译：Thunderstore 注入后的下一个任务内�
     assert.strictEqual(d.querySelectorAll('nav a')[1].textContent, '开发者');
     assert.strictEqual(d.querySelector('input').getAttribute('placeholder'), '搜索模组…', '属性未在首帧前翻译');
     assert.strictEqual(d.querySelector('div').textContent, '获取管理器');
-    assert.ok(cost < 60, '不应等待 80ms 防抖或 DCL，实际 ' + cost + 'ms');
+    assert.ok(cost < 300, '不应等待 1000ms 防抖或 DCL，实际 ' + cost + 'ms');
     dom.window.close();
 });
 
 await test('解析期首批翻译：Nexus 注入后的下一个任务内完成（不等 DCL/80ms）', async () => {
-    const dom = bootParse('', 'https://www.nexusmods.com/skyrimspecialedition/mods/123');
+    const dom = bootParse('', 'https://www.nexusmods.com/skyrimspecialedition/mods/123', slowDebounce);
     const d = dom.window.document;
     const t0 = Date.now();
     d.body.innerHTML = '<nav><a>MODS</a><a>COLLECTIONS</a></nav><div>Endorsements</div><div>Virus scan</div>';
@@ -2285,12 +2294,12 @@ await test('解析期首批翻译：Nexus 注入后的下一个任务内完成�
     assert.strictEqual(d.querySelectorAll('nav a')[1].textContent, '合集');
     assert.strictEqual(d.querySelectorAll('div')[0].textContent, '认可数');
     assert.strictEqual(d.querySelectorAll('div')[1].textContent, '病毒扫描');
-    assert.ok(cost < 60, '不应等待 80ms 防抖或 DCL，实际 ' + cost + 'ms');
+    assert.ok(cost < 300, '不应等待 1000ms 防抖或 DCL，实际 ' + cost + 'ms');
     dom.window.close();
 });
 
 await test('动态插入的根节点自身属性（placeholder/title/aria-label）在下一个任务内翻译', async () => {
-    const dom = boot('<!DOCTYPE html><html><body><div id="host"></div></body></html>', 'https://thunderstore.io/c/gtfo/');
+    const dom = boot('<!DOCTYPE html><html><body><div id="host"></div></body></html>', 'https://thunderstore.io/c/gtfo/', slowDebounce);
     const d = dom.window.document;
     const t0 = Date.now();
     const btn = d.createElement('button');
@@ -2305,12 +2314,12 @@ await test('动态插入的根节点自身属性（placeholder/title/aria-label�
     assert.strictEqual(btn.getAttribute('aria-label'), '卡片布局', '动态根节点 aria-label 未翻译');
     assert.strictEqual(btn.getAttribute('title'), '卡片');
     assert.strictEqual(input.getAttribute('placeholder'), '搜索模组…', '动态根节点 placeholder 未翻译');
-    assert.ok(cost < 60, '实际 ' + cost + 'ms');
+    assert.ok(cost < 300, '不应等待 1000ms 防抖，实际 ' + cost + 'ms');
     dom.window.close();
 });
 
 await test('动态插入的容器自身：拆分结果计数与列表摘要按父上下文翻译', async () => {
-    const dom = boot('<!DOCTYPE html><html><body><main></main></body></html>', 'https://thunderstore.io/c/gtfo/p/Kaldea/');
+    const dom = boot('<!DOCTYPE html><html><body><main></main></body></html>', 'https://thunderstore.io/c/gtfo/p/Kaldea/', slowDebounce);
     const d = dom.window.document;
     const nbsp = String.fromCharCode(160);
     const t0 = Date.now();
@@ -2318,7 +2327,7 @@ await test('动态插入的容器自身：拆分结果计数与列表摘要按�
     count.className = 'package-count';
     count.innerHTML = '<b>1 </b>' + nbsp + 'of' + nbsp + '<b>1</b>' + nbsp + 'result';
     d.querySelector('main').appendChild(count);
-    const upload = boot('<!DOCTYPE html><html><body><main></main></body></html>', 'https://thunderstore.io/package/create/');
+    const upload = boot('<!DOCTYPE html><html><body><main></main></body></html>', 'https://thunderstore.io/package/create/', slowDebounce);
     const d2 = upload.window.document;
     const listed = d2.createElement('p');
     listed.innerHTML = 'The package is listed in<!-- --> <b>2</b><!-- --> communities<!-- -->:';
@@ -2327,7 +2336,7 @@ await test('动态插入的容器自身：拆分结果计数与列表摘要按�
     const cost = Date.now() - t0;
     assert.strictEqual(count.textContent, '1，共 1 条结果', '动态插入的拆分计数未被接管');
     assert.strictEqual(listed.textContent, '软件包已发布到 2 个社区：', '动态插入的列表摘要未被接管');
-    assert.ok(cost < 60, '实际 ' + cost + 'ms');
+    assert.ok(cost < 300, '不应等待 1000ms 防抖，实际 ' + cost + 'ms');
     dom.window.close();
     upload.window.close();
 });
@@ -2820,7 +2829,21 @@ await test('Manage Package 标题已翻成「管理模组」后锚点依然生�
 await test('Manage Package（legacy TS UI 外壳）：.modal-content 同一套词条命中，submit value 不动', async () => {
     const dom = boot(TS_MANAGE_LEGACY_HTML, 'https://thunderstore.io/c/gtfo/p/HawChow/My_Pack/');
     const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
     assert.strictEqual(d.getElementById('legacy-trigger').getAttribute('aria-label'), '管理模组', '触发器 aria-label 未翻译');
+    /* code review N8：legacy 触发器的锚点就是被翻译的那个 aria-label，翻完之后
+     * `[aria-label="Manage Package"]` 不再命中，同一颗按钮里的可见文本会永久留英文。
+     * 锚点写成双态（'Manage Package' / '管理模组'）后，文本也必须一起翻。 */
+    assert.strictEqual(d.getElementById('legacy-trigger').textContent.replace(/\s+/g, ' ').trim(),
+        '管理模组', 'legacy 触发器可见文本未翻译（锚点自毁）');
+    /* 首帧的文本通道先于属性通道执行，所以锚点自毁只在「站点重渲染文本之后」暴露：
+     * aria-label 已被改成「管理模组」，若锚点仍是单态英文，重扫就再也命不中这颗按钮。 */
+    const trigger = d.getElementById('legacy-trigger');
+    trigger.lastChild.nodeValue = '  Manage Package';
+    await wait(20);
+    api.rescan();
+    assert.strictEqual(trigger.textContent.replace(/\s+/g, ' ').trim(), '管理模组',
+        '站点重渲染触发器文本后锚点失效，可见文本永久留英文');
     assert.strictEqual(d.getElementById('legacy-title').textContent, '管理模组', 'legacy 标题未翻译');
     assert.ok(d.getElementById('legacy-modal').textContent.includes('软件包状态'), 'legacy Package Status 未翻译');
     assert.strictEqual(d.getElementById('legacy-status').textContent, '正常', 'legacy Active 未翻译');
@@ -3443,6 +3466,155 @@ await test('Nexus Premium CTA：大图与顶部窄条的官方试用入口统一
     assert.strictEqual(T('strip-cta'), 'Start free trial', '关闭后窄条 CTA 未还原原文');
     api.setEnabled(true);
     assert.strictEqual(T('hero-cta'), '免费试用', '再次开启后大图 CTA 未恢复译文');
+    dom.window.close();
+});
+
+/* ---- v1.0.16 补：分类树全量 / 排序按钮当前值 / Premium 推广卡 / 卡片菜单读屏标签 / 枚举下拉 ----
+ * 结构全部来自登录态实页取证（docs/evidence/nexus-v116-probe.md §1~§3）：
+ *   · 分类名与计数是两个相邻 span（名称在 span.truncate）→ 逐名称精确命中；
+ *   · 排序当前值在**触发按钮** span 里（按钮不在 headlessui-listbox-options 面板内）；
+ *   · Premium 卡三个漏译点：Get more / with Premium 两个 span、说明句被 <br> 拆两段、Go Premium 链接；
+ *   · 卡片菜单按钮 aria-label="Mod options"（browse 页型词库没有这条）。
+ * 负例覆盖「同名 UGC 不翻」：卡片标题叫 Cheating、正文里写了 Quality of life 都保持原文。 */
+const NX_V116_HTML = `<!DOCTYPE html><html><body>
+  <div data-e2eid="category-filter" id="cat-filter">
+    <div class="group/checkbox"><span role="checkbox"></span><label><p class="text-body-md flex gap-x-1">
+      <span class="truncate" id="cat-qol">Quality of life</span>
+      <span class="text-neutral-subdued" id="cat-qol-n">(12)</span></p></label></div>
+    <div class="group/checkbox"><span role="checkbox"></span><label><p class="text-body-md flex gap-x-1">
+      <span class="truncate" id="cat-qol-title">Quality of Life</span>
+      <span class="text-neutral-subdued">(3)</span></p></label></div>
+    <div class="group/checkbox"><span role="checkbox"></span><label><p class="text-body-md flex gap-x-1">
+      <span class="truncate" id="cat-preset">Character Preset</span>
+      <span class="text-neutral-subdued">(5)</span></p></label></div>
+    <div class="group/checkbox"><span role="checkbox"></span><label><p class="text-body-md flex gap-x-1">
+      <span class="truncate" id="cat-utilities">Utilities for Players</span>
+      <span class="text-neutral-subdued">(4)</span></p></label></div>
+    <div class="group/checkbox"><span role="checkbox"></span><label><p class="text-body-md flex gap-x-1">
+      <span class="truncate" id="cat-vfx">Visual Effects/Particles</span>
+      <span class="text-neutral-subdued">(8)</span></p></label></div>
+    <div class="group/checkbox"><span role="checkbox"></span><label><p class="text-body-md flex gap-x-1">
+      <span class="truncate" id="cat-lighting">Lighting</span>
+      <span class="text-neutral-subdued">(2)</span></p></label></div>
+    <div class="group/checkbox"><span role="checkbox"></span><label><p class="text-body-md flex gap-x-1">
+      <span class="truncate" id="cat-ai">AI-Generated Content</span>
+      <span class="text-neutral-subdued">(7)</span></p></label></div>
+    <div class="group/checkbox"><span role="checkbox"></span><label><p class="text-body-md flex gap-x-1">
+      <span class="truncate" id="cat-perf">Performance Optimization</span>
+      <span class="text-neutral-subdued">(6)</span></p></label></div>
+    <div class="group/checkbox"><span role="checkbox"></span><label><p class="text-body-md flex gap-x-1">
+      <span class="truncate" id="cat-translation">Translation</span>
+      <span class="text-neutral-subdued">(1)</span></p></label></div>
+  </div>
+  <button aria-label="排序依据" data-e2eid="select-sort-by" id="sort-btn">
+    <span id="sort-value">Last Updated</span><svg role="presentation"></svg></button>
+  <button aria-label="显示" data-e2eid="select-display" id="display-btn">
+    <span id="display-value">Compact</span></button>
+  <button aria-label="排序方向" data-e2eid="select-sort-direction" id="dir-btn">
+    <span id="dir-value">Descending</span></button>
+  <div id="headlessui-listbox-options-v116" role="listbox">
+    <div class="mt-1.5 hidden border-t px-3 md:block" id="premium-card">
+      <div><p><span id="prem-get">Get more</span><span id="prem-with">with Premium</span></p></div>
+      <p><span id="prem-a">View more results for mods,</span><br><span id="prem-b"> collections and media everywhere.</span></p>
+      <a id="prem-link" href="https://www.nexusmods.com/premium"><span id="prem-go">Go Premium</span></a>
+    </div>
+  </div>
+  <div role="listbox" id="tag-dropdown"><div id="tag-option">Cheating</div></div>
+  <button aria-label="Mod options" id="headlessui-menu-button-v116" aria-haspopup="menu"></button>
+  <a href="/escapefromduckov/mods/92" data-e2eid="mod-tile-title"><span id="nx-title">Cheating</span></a>
+  <p id="nx-body">Quality of life and Cheating are common words in a mod description.</p>
+</body></html>`;
+
+await test('Nexus v1.0.16：分类树全量/排序当前值/Premium 推广卡/卡片菜单 aria-label 中文化，同名 UGC 与 href 不动', async () => {
+    const dom = boot(NX_V116_HTML, 'https://www.nexusmods.com/games/escapefromduckov/mods');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    await wait(120);
+    const T = id => d.getElementById(id).textContent.trim();
+
+    /* ① 分类树：名称逐个命中，计数节点一位不动 */
+    assert.strictEqual(T('cat-qol'), '体验优化', '分类树 Quality of life 未翻译');
+    assert.strictEqual(T('cat-qol-n'), '(12)', '分类计数被改动');
+    assert.strictEqual(T('cat-qol-title'), '体验优化', '分类树 Quality of Life（首字母大写）未翻译');
+    assert.strictEqual(T('cat-preset'), '角色预设', 'Character Preset 未翻译');
+    assert.strictEqual(T('cat-utilities'), '玩家实用工具', 'Utilities for Players 未翻译');
+    assert.strictEqual(T('cat-vfx'), '视觉效果 / 粒子', 'Visual Effects/Particles 未翻译');
+    assert.strictEqual(T('cat-lighting'), '光照', 'Lighting 未翻译');
+    assert.strictEqual(T('cat-ai'), 'AI 生成内容', 'AI-Generated Content 未翻译');
+    assert.strictEqual(T('cat-perf'), '性能优化', 'Performance Optimization 未翻译');
+    assert.strictEqual(T('cat-translation'), '翻译', 'Translation 未翻译');
+
+    /* ② 排序按钮当前值（触发按钮不在 listbox 面板里）与显示密度 */
+    assert.strictEqual(T('sort-value'), '最后更新', '排序按钮当前值 Last Updated 未翻译');
+    /* 排序方向按钮当前值（真机 nx-browse.html 该按钮 span 文本 = Descending） */
+    assert.strictEqual(T('dir-value'), '降序', '排序方向按钮当前值 Descending 未翻译');
+    assert.strictEqual(T('display-value'), '紧凑', '显示密度当前值 Compact 未翻译');
+
+    /* ③ Premium 推广卡：两个 span 各自命中、说明句两个文本节点分别命中、CTA 只改文本 */
+    assert.strictEqual(T('prem-get'), '获取更多', 'Premium 卡 Get more 未翻译');
+    assert.strictEqual(T('prem-with'), '高级会员权益', 'Premium 卡 with Premium 未翻译');
+    assert.strictEqual(T('prem-a'), '随处查看更多模组、', 'Premium 卡说明句第一段未翻译');
+    assert.strictEqual(T('prem-b'), '合集与媒体结果。', 'Premium 卡说明句第二段（<br> 之后）未翻译');
+    assert.strictEqual(T('prem-go'), '开通会员', 'Premium 卡 Go Premium 未翻译');
+    assert.strictEqual(d.getElementById('prem-link').getAttribute('href'),
+        'https://www.nexusmods.com/premium', 'Premium CTA 的 href 被改动');
+
+    /* ④ 枚举下拉（语义容器 [role=listbox]）与卡片菜单按钮的读屏标签 */
+    assert.strictEqual(T('tag-option'), '作弊', '枚举下拉里的策展标签未翻译');
+    assert.strictEqual(d.getElementById('headlessui-menu-button-v116').getAttribute('aria-label'),
+        '模组选项', '卡片菜单按钮 aria-label 未翻译');
+
+    /* ⑤ 负例：卡片标题（硬 UGC）与正文里的同形词一个字节都不动 */
+    assert.strictEqual(T('nx-title'), 'Cheating', '卡片标题恰好叫 Cheating 时不得翻译');
+    assert.strictEqual(T('nx-body'),
+        'Quality of life and Cheating are common words in a mod description.', '正文里的同形词不得翻译');
+
+    /* ⑥ 关闭开关逐字还原，再开启复原 */
+    api.setEnabled(false);
+    assert.strictEqual(T('cat-qol'), 'Quality of life', '关闭后分类名未还原');
+    assert.strictEqual(T('sort-value'), 'Last Updated', '关闭后排序当前值未还原');
+    assert.strictEqual(T('dir-value'), 'Descending', '关闭后排序方向当前值未还原');
+    assert.strictEqual(T('prem-go'), 'Go Premium', '关闭后 Go Premium 未还原');
+    assert.strictEqual(d.getElementById('headlessui-menu-button-v116').getAttribute('aria-label'),
+        'Mod options', '关闭后卡片菜单 aria-label 未还原');
+    api.setEnabled(true);
+    assert.strictEqual(T('cat-qol'), '体验优化', '再次开启后分类名未恢复');
+    assert.strictEqual(T('sort-value'), '最后更新', '再次开启后排序当前值未恢复');
+    dom.window.close();
+});
+
+/* ---------------- v1.0.16 code review N1：枚举 listbox 不得收得过宽 ----------------
+ * 缺陷面：`NX_TAG_VOCAB` 里 Gameplay / Lighting / Translation / Cheating 这些词
+ * 与用户**自由标签**撞名概率不低；规则原本写 `pages: 'all'`，mod 页/个人页上的任意
+ * `[role="listbox"]` 都参与查表。本站策展枚举只出现在浏览/游戏/合集/媒体四类列表页，
+ * 因此页型收窄 + 排除筛选 chip 的移除按钮。
+ * 这条用例锁两件事：① 列表页的策展枚举仍然翻；② mod 页上的自由标签一个字节都不动。 */
+const NX_N1_FREETAG_HTML = `<!DOCTYPE html><html><body>
+  <div role="listbox" id="freetag-list">
+    <div id="freetag-a">Lighting</div>
+    <div id="freetag-b">Gameplay</div>
+    <div id="freetag-c">Cheating</div>
+  </div>
+</body></html>`;
+
+await test('Nexus v1.0.16 N1：mod 页上的自由标签 listbox 不被枚举词表改写', async () => {
+    const dom = boot(NX_N1_FREETAG_HTML, 'https://www.nexusmods.com/skyrimspecialedition/mods/12345');
+    const d = dom.window.document;
+    await wait(120);
+    const T = id => d.getElementById(id).textContent.trim();
+    assert.strictEqual(T('freetag-a'), 'Lighting', 'mod 页自由标签 Lighting 被翻译（listbox 规则过宽）');
+    assert.strictEqual(T('freetag-b'), 'Gameplay', 'mod 页自由标签 Gameplay 被翻译（listbox 规则过宽）');
+    assert.strictEqual(T('freetag-c'), 'Cheating', 'mod 页自由标签 Cheating 被翻译（listbox 规则过宽）');
+    dom.window.close();
+});
+
+await test('Nexus v1.0.16 N1 对照：同样的 listbox 在浏览列表页仍然翻（收窄不是关掉）', async () => {
+    const dom = boot(NX_N1_FREETAG_HTML, 'https://www.nexusmods.com/games/skyrimspecialedition/mods');
+    const d = dom.window.document;
+    await wait(120);
+    const T = id => d.getElementById(id).textContent.trim();
+    assert.strictEqual(T('freetag-a'), '光照', '浏览页策展枚举 Lighting 未翻译（收窄收过头）');
+    assert.strictEqual(T('freetag-b'), '玩法', '浏览页策展枚举 Gameplay 未翻译（收窄收过头）');
     dom.window.close();
 });
 

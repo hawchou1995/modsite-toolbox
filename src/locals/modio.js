@@ -20,6 +20,35 @@
  * 只取 role 与这三个稳定类，**不取 z-index 与主题色类**，换主题/层级时不至于失配。 */
 const MODIO_CHAT_DRAWER = 'div[role="menu"].tw-fixed.tw-bg-dark-3.mod-util-scrollbar';
 
+/* ---- 相对时间缩写与复合形态（v1.0.16）----
+ * 实页取证见 docs/evidence/modio-v116-probe.md §5（headless Playwright 真实 DOM）：
+ *   容器 div.tw-relative.tw-w-fit.tw-inline-block，实取值 27m ago / 1h ago / 2h ago /
+ *   6mo ago / 1d ago / 1w ago / 1y ago；依赖卡片里是拆分形态
+ *   「Updated + <div>2y 6mo</div> + ago」（ago 是下一个文本节点）。
+ * 站点用缩写单位（s/m/h/d/w/mo/y），v1.0.15 之前的 patterns 只认全拼（minute(s) ago 等），
+ * 因此这些值全部漏译。这里只把「数字 + 单位」序列整串消化掉，任何未预期的残渣都原样返回。 */
+const MI_REL_UNITS = Object.freeze({ s: '秒', m: '分钟', h: '小时', d: '天', w: '周', mo: '个月', y: '年' });
+
+function miRelTime(all, body, ago) {
+    const re = /(\d+)\s*(mo|[smhdwy])/gi;
+    const parts = [];
+    let consumed = 0;
+    let hit;
+    while ((hit = re.exec(body))) {
+        const unit = MI_REL_UNITS[hit[2].toLowerCase()];
+        if (!unit) return all;
+        parts.push(hit[1] + ' ' + unit);
+        consumed += hit[0].replace(/\s+/g, '').length;
+    }
+    /* 必须整串被消化：还剩没认出来的字符就不翻（宁可漏译也不改写未知文本） */
+    if (!parts.length || consumed !== body.replace(/\s+/g, '').length) return all;
+    return parts.join(' ') + (ago ? '前' : '');
+}
+
+const MI_REL_PATTERNS = [
+    [/^((?:\d+\s*(?:mo|[smhdwy])\s*)+)\s*(ago)?$/i, miRelTime],
+];
+
 SITES.push({
     id: 'modio',
     name: 'mod.io',
@@ -486,6 +515,9 @@ SITES.push({
                 'Approval Category': '批准类别',
                 'Type': '类型',
                 'Game Version': '游戏版本',
+                /* v1.0.16：实页第四组标题 Required（组序 Game Version / Approval Category / Type / Required，
+                 * 见 docs/evidence/modio-v116-probe.md §1）。 */
+                'Required': '必需',
             },
         },
         {
@@ -497,6 +529,14 @@ SITES.push({
                 'Verified': '已验证',
                 'Approved': '已批准',
                 'Sandbox': '沙盒',
+                /* v1.0.16：Required 组两个选项（实页原样 RequiredByAll / Optional）。
+                 * 实页 DOM（docs/evidence/modio-v116-probe.md §1）里选项名与计数是**两个独立 span**：
+                 *   <span style="word-break: break-word;">RequiredByAll</span>
+                 *   <span class="tw-ml-auto tw-pl-1 tw-text-right tw-opacity-50">364</span>
+                 * 视觉上贴在一起（截图 RequiredByAll364），但逐节点翻译时只需精确命中名称，
+                 * 计数节点是纯数字、不参与任何规则，一位不动。 */
+                'RequiredByAll': '全部必需',
+                'Optional': '可选',
             },
         },
         {
@@ -514,6 +554,9 @@ SITES.push({
                 'QoL': '体验优化',
                 'Visual': '视觉',
                 'Tools': '工具',
+                /* v1.0.16：Type 组实页新增两项（计数同样是独立 span，见上一条注释） */
+                'Auto-Verified': '自动验证',
+                'Animation': '动画',
             },
         },
         {
@@ -578,6 +621,9 @@ SITES.push({
                 /* 聊天入口按钮的悬停提示与统计气泡同一套结构，只是主题色类换成
                  * tw-bg-primary-hover / tw-text-primary-hover-text；选择器不限定主题色，因此同一条规则覆盖。 */
                 'Chat': '聊天',
+                /* v1.0.16：左轨头像的悬停提示与 Notifications / Chat 是同一个 TooltipHover 气泡结构，
+                 * 依据是登录态截图（匿名 headless 左轨只有 Log in，取不到头像）。 */
+                'My account': '我的账户',
             },
         },
         {
@@ -601,6 +647,56 @@ SITES.push({
             selector: MODIO_CHAT_DRAWER + ' div.mod-text-theme > div.mod-util-scrollbar' +
                 '.tw-overflow-y-auto.mod-input--text-size > div.tw-px-4.tw-space-x-2.tw-text-xs > span',
             dict: { 'You do not have any messages': '你没有任何消息' },
+        },
+        {
+            /* ---- 账户抽屉（左轨头像弹层，登录态实取 DOM）----
+             * 依据：docs/evidence/modio-v116-probe.md 新增一节「账户抽屉（登录态实取）」——
+             * 登录态 BSK Chrome 实取 HTML + 用户截图；匿名 headless 左轨只有 Log in，头像与抽屉都不出现。
+             * 实机结构（原样）：
+             *   <div role="menu">
+             *     <div class="tw-p-5 md:tw-pt-8">
+             *       <a href="/u/<name>">                       ← 头像链接
+             *         <p class="tw-font-bold tw-text-md tw-truncate tw-max-w-40">用户名（UGC）</p>
+             *         <p class="tw-font-normal tw-opacity-70">View profile</p>
+             *       <ul class="tw-w-full tw-mb-6 tw-font-medium tw-space-y-3">
+             *         <li><p class="tw-uppercase tw-font-normal tw-opacity-50 tw-mb-6">My account</p></li>
+             *         <li><a href="/me/account">General settings</a></li>
+             *         <li><a href="/me/privacy">Privacy</a></li>
+             *         <li><a href="/me/access">Access</a></li>
+             *       </ul>
+             *       <button> Log out </button>
+             * 定域：selector 取抽屉根 div[role="menu"]（与聊天抽屉同一套语义根）；抽屉在任何页面都可能打开，
+             * 因此 pages: 'all'。词表只收抽屉自己的固定文案；用户名节点由 exclude 显式挡掉
+             * （p.tw-truncate.tw-max-w-40 与 img），且用户名本来也不在词表里。
+             * 头像链接命中站点 ignore 的 a[href*="/u/"]，所以 View profile 用 allow 只放行
+             * 抽屉内那一个 p.tw-font-normal.tw-opacity-70；其余 /u/ 链接与卡片锚点照旧整棵保护。 */
+            pages: 'all',
+            /* 抽屉根仍是 div[role="menu"]，但**必须再加一条结构标记**：聊天抽屉同为 role=menu，
+             * 里面的消息预览是 UGC（聊天内容里恰好写 Privacy 时不得翻译，v1.0.15 用例锁定）。
+             * 账户抽屉独有 profileNavigation 列表 ul.tw-w-full.tw-mb-6.tw-font-medium.tw-space-y-3，
+             * 用它 :has() 定域；角色抽屉（左轨公司/法务）的 ul 没有 tw-mb-6，不会误命中。 */
+            selector: 'div[role="menu"]:has(ul.tw-w-full.tw-mb-6.tw-font-medium.tw-space-y-3)',
+            /* allow 必须与 selector 带同一条结构限定（code review N6）：
+             * 引擎只做 el.closest(rule.allow)，不看 rule.selector，而聊天抽屉同为 role=menu，
+             * 只写 'div[role="menu"] p.tw-font-normal.tw-opacity-70' 会连聊天抽屉里的
+             * 同结构段落一起放行（聊天消息预览是 UGC）。 */
+            allow: 'div[role="menu"]:has(ul.tw-w-full.tw-mb-6.tw-font-medium.tw-space-y-3) p.tw-font-normal.tw-opacity-70',
+            exclude: 'p.tw-truncate.tw-max-w-40, img, [class*="mod-content"], [class*="mod-view-text"]',
+            dict: {
+                /* DOM 文本是 Title Case（My account），抽屉标题的 MY ACCOUNT 是 CSS uppercase */
+                'My account': '我的账户',
+                'MY ACCOUNT': '我的账户',
+                'View profile': '查看个人资料',
+                'General settings': '常规设置',
+                'Privacy': '隐私',
+                'Purchases': '购买记录',
+                'Access': '访问权限',
+                'Log out': '退出登录',
+                'Monetization': '变现',
+                'Dashboard': '仪表盘',
+                'Sales history': '销售记录',
+                'How it works': '运作方式',
+            },
         },
         {
             /* Add 菜单（登录态实点取证）：body 直属浮层
@@ -794,6 +890,140 @@ SITES.push({
             pages: 'all',
             selector: 'a.mod-button-transition.tw-size-7[href="#"]',
             dict: { 'mobile menu trigger': '打开移动端菜单' },
+        },
+        /* ============== v1.0.16 实页补采（/g/drg/m 与详情页 tab，headless Playwright） ==============
+         * 结构与原文见 docs/evidence/modio-v116-probe.md。下面每条都钉在实页取回的真实结构上；
+         * UGC（标题 / 作者 / 描述 / 评论正文）继续由站点 ignore 与 .mod-content 保护，一个字节都不动。 */
+        {
+            /* ---- 详情页右栏分组标题 ----
+             * 实页：
+             *   <header class="tw-pt-2 tw-px-4 mod-category-tag">
+             *     <div class="tw-flex tw-justify-between tw-items-center"><span>Creators</span></div>
+             *   </header>
+             * DOM 文本是 Title Case（Tags / Creators / Download files manually），
+             * 截图里的 TAGS / CREATORS / DOWNLOAD FILES MANUALLY 是站点 CSS 转的大写，
+             * 两种写法都登记（同一键两种形态 → 同译）。栏内的用户名、版本号、文件大小不在词表里。 */
+            pages: ['mod'],
+            selector: 'header.mod-category-tag',
+            dict: {
+                'Tags': '标签',
+                'TAGS': '标签',
+                'Creators': '创作者',
+                'CREATORS': '创作者',
+                'Download files manually': '手动下载文件',
+                'DOWNLOAD FILES MANUALLY': '手动下载文件',
+            },
+        },
+        {
+            /* ---- 依赖页说明句 ----
+             * 依赖页**没有独立 URL**（/g/<game>/m/<slug>/dependencies 直接访问 404），
+             * 是详情页点 Dependencies 标签页切出来的内容区，因此按内容区里的排版容器定域：
+             *   <div class="mod-text-p-md">All dependencies need to be installed for this mod to work.</div>
+             * 词条是整句精确命中，模组描述里恰好出现的半句不在 mod-text-p-md 里也不成整句，不会被牵连。 */
+            pages: ['mod'],
+            /* 去掉元素名（code review N2）：两份取证文件对这条说明句的标签互相矛盾——
+             * modio-v116-probe.md 记作 p.mod-text-p-md，modio-2026-12.md 记作 div.mod-text-p-md。
+             * 类名是站方语义类，标签名不是；只按类名定域，两种写法都命中，且词条是整句精确命中。 */
+            selector: '.mod-text-p-md',
+            dict: {
+                'All dependencies need to be installed for this mod to work.':
+                    '本模组的全部依赖项都必须安装才能生效。',
+            },
+        },
+        {
+            /* ---- 依赖页排序下拉 ----
+             * 实页是**原生 <select>**（appearance-none 自定义外观），前缀 "Sort:" 已被筛选条前缀规则
+             * 翻成「排序：」；枚举实取 Date updated / Most popular / Highest rated / Filesize / Alphabetical
+             * （注意是 Filesize 一个词）。容器链：
+             *   div.mod-text-theme.tw-relative.tw-block.tw-w-full.md:tw-w-52
+             *     > div.tw-group.tw-flex.tw-flex-col > div > div.mod-bg-input-hover > select
+             * 只钉 mod-bg-input-hover 里的 select（站点输入框外观组件），option 的 value 属性不动。 */
+            pages: ['mod'],
+            selector: 'div.mod-bg-input-hover > select',
+            dict: {
+                'Date updated': '更新日期',
+                'Most popular': '最受欢迎',
+                'Highest rated': '评分最高',
+                'Filesize': '文件大小',
+                'Alphabetical': '按名称排序',
+            },
+        },
+        {
+            /* ---- 相对时间：缩写 / 复合形态 ----
+             * 容器取自实页 div.tw-relative.tw-w-fit.tw-inline-block（评论 meta 与依赖卡片时间同款）。
+             * allow：依赖卡片的时间节点在 a[href*="/m/"] 卡片锚点里（卡片默认整棵保护），
+             * 这里只放行这一个时间容器；卡片标题、作者、描述、自由标签照旧不动。
+             * 模板见 MI_REL_PATTERNS（Nm / Nh / Nd / Nw / Nmo / Ny 与复合 2y 6mo）。
+             * 评论正文 div.mod-content.mod-view-text 不在本容器内，也不会被本规则翻到。 */
+            pages: 'all',
+            selector: 'div.tw-relative.tw-w-fit.tw-inline-block',
+            /* exclude 显式挡住 UGC 正文容器（code review N4）：不要只依赖「正文恰好不在
+             * 时间容器里」这一条取证结论——一旦站点把时间挪进评论正文的外壳，
+             * allow 就会连正文里的同形片段一起放行。 */
+            exclude: '[class*="mod-content"], [class*="mod-view-text"]',
+            allow: 'div.tw-relative.tw-w-fit.tw-inline-block',
+            dict: { 'just now': '刚刚' },
+            patterns: MI_REL_PATTERNS,
+        },
+        {
+            /* ---- 依赖卡片「Updated … ago」的前后缀 ----
+             * 实页（依赖卡片）：
+             *   <span class="tw-text-nowrap tw-text-dark-text tw-opacity-70 tw-text-xs"> Updated
+             *     <div class="tw-relative tw-w-fit tw-inline-block">2y 6mo</div> ago </span>
+             * Updated 与 ago 是独立文本节点，时间本体由上面那条规则翻成「2 年 6 个月」，
+             * 这里只换这两个固定词（rawPatterns 按原始文本匹配、保留前后空白不误伤其它文本），
+             * 拼起来读作「更新于 2 年 6 个月前」。 */
+            pages: 'all',
+            selector: 'span.tw-text-nowrap.tw-text-dark-text.tw-opacity-70.tw-text-xs',
+            allow: 'span.tw-text-nowrap.tw-text-dark-text.tw-opacity-70.tw-text-xs',
+            rawPatterns: [
+                [/^\s*Updated\s*$/, ' 更新于 '],
+                [/^\s*ago\s*$/, '前'],
+            ],
+        },
+        {
+            /* ---- 讨论区输入框占位文案 ----
+             * 站点 i18n 词表键 add_comment:"Add a comment..."（frontend bundle 实证），
+             * 登录态截图显示为评论输入框的 placeholder；匿名 headless 只能看到
+             * 「Log in to join the discussion!」，取不到输入框 DOM，因此按语义元素 textarea 定域
+             * （本站讨论区之外没有同名占位文案）。
+             * 走属性通道（placeholder 在引擎 ATTRS 白名单里）：只改属性值，不动 DOM 结构、不碰用户输入；
+             * 评论正文由 contenteditable / div.mod-content 保护。 */
+            pages: ['mod'],
+            /* 选择器取"任何带 placeholder 的元素"：登录态取页时只确认了文案与属性通道，
+             * 没有确认输入框标签名（textarea / input 皆可能），词表只有这一条精确文案。 */
+            selector: 'textarea, [placeholder]',
+            /* allow 只点名「带 placeholder 的元素」，不写裸 textarea：
+             * 规则 allow 会并进全局 allow 选择器（engine 的 scopedAllowSelector），
+             * 写裸 textarea 等于让站点**所有** textarea 变成可放行区，而 textarea
+             * 属引擎 SKIP_TAGS（用户输入区）——这是 code review B2 指出的越界。
+             * 带 placeholder 的元素天然包含讨论框本身（placeholder 就是这条规则的
+             * 作用对象），保护面不缩水，放行面收窄到「确实有占位文案的控件」。 */
+            allow: '[placeholder]',
+            dict: { 'Add a comment...': '添加评论…' },
+        },
+        {
+            /* ---- 评论动作 Reply ----
+             * 依据：登录态截图（每条评论下方 Report / Reply）+ 站点 i18n 词表键 reply:"Reply"。
+             * 评论组件是懒加载 chunk，匿名 headless 只渲染出 Report，拿不到动作行的稳定类名，
+             * 因此按**语义元素 button** 定域，并显式排除三类容器：
+             *   · 评论 / 描述正文（[class*="mod-content"] / [class*="mod-view-text"]，UGC）
+             *   · 弹层（[role="dialog"] / [role="menu"]：加入合集弹层里是用户的合集名）
+             * 卡片锚点 a[href*="/m/"] 内的按钮由站点 ignore 挡着（本规则没有 allow），不受影响。
+             * 词表只有 Reply（Report 等其余动作已在 mod 页词库里）。 */
+            pages: ['mod'],
+            selector: 'button',
+            exclude: '[class*="mod-content"], [class*="mod-view-text"], [role="dialog"], [role="menu"]',
+            dict: { 'Reply': '回复' },
+        },
+        {
+            /* ---- 未登录讨论区提示 ----
+             * 实页匿名可见（docs/evidence/modio-v116-probe.md §4）：
+             *   <div class="tw-relative"><span>Log in to join the discussion!</span><button>Log in</button></div>
+             * 只收这一整句（精确命中），页面其它地方的 tw-relative 容器里的同形片段不会被牵连。 */
+            pages: ['mod'],
+            selector: 'div.tw-relative',
+            dict: { 'Log in to join the discussion!': '登录后即可参与讨论！' },
         },
     ],
 

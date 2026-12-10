@@ -707,3 +707,119 @@ SPA 动态插入推广条补标、关闭后标记与样式一起撤除；Nexus �
 - Nexus 主站匿名抓取仍返回 403，上述结论来自真实页面 DOM 回放与实机取样（含 bsk 真实 focus / hover），
   不宣称全站 live 覆盖；合集媒体页选项、文件页分组动作等 v1.0.13 起就未复验的部分状态不变。
 - mod.io 平台折叠层（点开 `3 more platforms` 后的平台清单）本轮未取证，只翻按钮的读屏标签。
+
+## v1.0.16 · 固定界面全集补译、术语表与返回社区修复（2026-12）
+
+本轮回应三件事：① 用户指出 v1.0.15 汉化仍不充分，要求按站点固定 UI 全集地毯式补齐（不只截图里那几处）；
+② 用户要求「同种情景同一个词只有一种译法」，术语一致性要机器强制而不是靠记性；
+③ 用户报告「雷电商城（Thunderstore）从模组详情返回游戏社区，仍按官方的『模组（不含 AI）』展示」。
+
+### 1. 返回社区仍停在「不含 AI」的根因与修复
+
+根因不在词条，在**判定时序**。`src/community-section.js` 的 `sectionListingShellSeen()` 只要看到列表外壳
+（`.package-search__search-params` 或 `.package-search__results`）就判定「这页没有分区组」，并把结论写进
+`decided` 永久生效。SPA 从详情返回社区是**分阶段渲染**：实测 t≈240ms 外壳与卡片已到、分区组（Radix
+`role="radiogroup"`）要到 t≈390ms 才出现。于是脚本在中间态就写死了 `no-sections`，真分区组随后出现也不再
+补 `section=all`，页面就停在站点默认的「模组（不含 AI）」。
+
+修复（`src/community-section.js`）：
+
+| 改动 | 说明 |
+| --- | --- |
+| 外壳出现只记 `shellSeenAt` | 新增 `SECTION_NO_SECTIONS_GRACE_MS`（默认 900ms，`window.__MODS_ZH_SECTION_NO_SECTIONS_MS__` 可覆盖）；窗口内一律 `waiting`，**不写** `decided` |
+| `settled` 判据 | `elapsed >= GRACE && (document.readyState === 'complete' \|\| elapsed >= GRACE * 3)`；`readyState` 是**充分条件不是必要条件**，长轮询页面永远不是 `complete`，否则守卫会挂到 15s 预算耗尽 |
+| `decided` 从 `Set` 改 `Map` | 终态可回读（`sectionStatus().decided` 仍返回数组），修复「写死就不能撤销」的结构性原因 |
+| 终态只在副作用成功后记录 | `sectionDecide(…, 'applied', …)` 移到 `location.replace(target)` 成功之后；失败落 `failed` 并把 `navigating` 复位 |
+| 守卫生命周期 | TTL 到点与 `sectionGuardRelease` 都清 `SectionGuard.entry`，慢页面才能重新遮挡 |
+
+**先证伪再证明**（每次修复都先让新用例变红）：
+
+| 用例 | 红（改前） | 绿（改后） |
+| --- | --- | --- |
+| `回归：从模组详情返回社区，分阶段渲染（外壳先到、分区组后到）仍补 section=all` | 站在 v1.0.15 产物上跑 jsdom 复现脚本 → `RESULT: 返回时没有补 section=all  ← BUG 复现` | 当前构建 → `RESULT: 返回时补上了 section=all` |
+| `反证：确认窗口为 0（旧判定）时，返回社区的中间态会被误判 no-sections` | 以 `noSections: 0` 复现旧判据 → `status.section === 'no-sections'`，随后出现的分区组**不再**触发导航（正是用户截图里的状态） | 与正向用例成对，证明正向断言有判别力 |
+| `长轮询页面（readyState 一直是 interactive）：确认窗口的三倍后仍要定论 no-sections` | 退回「`readyState` 为必要条件」的写法 → `FAIL … 实际 waiting / 分区组可能还在渲染，继续等待`（39 passed, 1 failed） | 40 passed, 0 failed，2.4s 内定论且守卫解除 |
+| `慢页面回归：遮挡 TTL 到点后分区组才出现，仍要重新遮挡（不能露出错误列表）` | 不清 `SectionGuard.entry` 时该用例红 | 绿 |
+
+时序断言的写法也修了一处隐患：`SECTION_QUIET_MS` 与确认窗口都改成 IIFE，测试注入 1000ms 并断言
+`cost < 300`。原来用「测得的耗时 < 被测量的阈值」等于零余量，机器一慢就假绿或假红。
+
+### 2. 固定界面全集补译（不只截图）
+
+取证：`docs/evidence/nexus-v116-probe.md`、`docs/evidence/modio-v116-probe.md`（原始 DOM 落盘
+`nx-browse.html` / `nx-perpage.html` / `modio-drawer.html`，结构均来自真实页面，非猜测选择器）。
+
+| 站点 | 补齐项 | 关键定域依据 |
+| --- | --- | --- |
+| Nexus | 分类枚举 41 → **125**；新增 16 条自由标签词表 | 选项结构 `<label><p …><span class="truncate …">NAME</span><span class="text-neutral-subdued">(N)</span></p></label>`，计数节点原样 |
+| Nexus | 排序按钮**当前值**（`select-sort-by` / `select-sort-direction`） | 按钮自带 `aria-label="排序依据"`，值在子 `span`；选择器按 `data-e2eid` 锚定，不锁标签名（两份取证文件标签不一致） |
+| Nexus | 下拉面板 `[role="listbox"]` / `[id^="headlessui-combobox-options"]` | 页型限 `browse`/`game`/`collection`/`media`，`exclude` 掉 `[data-e2eid^="remove-filter-"]`（已选 chip 的删除按钮不是选项） |
+| Nexus | 浏览页 `Include` / `Exclude`、Premium 每页下拉卡与锁定项 | 实页 DOM；`option.value` 与链接落点不动 |
+| mod.io | 账户抽屉 `MY ACCOUNT` / `General settings` / `Privacy` / `Access` / `Log out` / `View profile` / `My account` | `div[role="menu"]` + `a[href="/me/account"]` 等真实落点；用户名节点（`p.tw-font-bold.tw-text-md.tw-truncate.tw-max-w-40`）仍 UGC |
+| mod.io | 筛选 `Required` 组、`RequiredByAll` / `Optional` / `Auto-Verified` / `Animation` | 实页筛选面板 |
+| mod.io | `Add a comment...` placeholder、`Reply` | 文本通道新增硬闸后，placeholder 只能走属性通道，`allow` 不得指向裸 `TEXTAREA` |
+| mod.io | 排序 `Date updated` / `Highest rated` / `Alphabetical`、依赖说明整句 | 实页 |
+| mod.io | 缩写相对时间 `2y 6mo ago` → `2 年 6 个月前` | `MI_REL_UNITS = {s,m,h,d,w,mo,y}` 逐单位换算；`exclude` 掉 `[class*="mod-content"]` / `[class*="mod-view-text"]` 正文区 |
+
+**依赖卡片的锚套锚结构**：真实 DOM 是外层卡片 `a[href="/g/drg/m/drglib"]` 里嵌作者链接
+`a[href="/g/drg/u/samamstar"]`。因此规则的 `allow` 必须重复选择器的结构限定才放行；用 `innerHTML`
+拼的测试夹具**在结构上不可能**表达锚套锚，改为 DOM API 构造，并断言 `DRGLib` / `samamstar` /
+`href === '/g/drg/m/drglib'` 逐字不变、`更新于 2 年 6 个月前` 正常产出。
+
+### 3. 术语表：机器强制一致性
+
+新增 `src/locals/_glossary.js`（`CANONICAL` / `EXCEPTIONS` / `normalizeTerm`），**不进** `build.mjs` 的
+PARTS，因此不随产物分发（有闸门断言）。`test/glossary.test.mjs` 8 道闸门：
+
+| 闸 | 拦截什么 |
+| --- | --- |
+| ① 术语表自洽 | `CANONICAL` 内部同一英文键重复、译文为空 |
+| ② CANONICAL 与源码逐字一致 | 词表里写了、源码里其实是另一个译法 |
+| ③ 同键多译必须登记 | 同一英文键在站点里出现两种译法，且未写进 `EXCEPTIONS` |
+| ④ `EXCEPTIONS` 无悬空键 | 例外写了但源码里没有那个译法（死条目） |
+| ⑤ 术语表不进 dist | 有人把 `_glossary.js` 加进 PARTS |
+| ⑥ 引擎硬编码中文与词表同源 | `src/engine.js` 里直接写进站点 UI 的中文（12 处）与站点词表分叉 |
+| ⑦ 净化双态标签与词表同源 | `cleanup.js` 的双态标签数组里的中文与词表分叉 |
+| ⑧ 扫描量下限 | 扫描器只扫到 223 对却报「全绿」——现在断言 `single >= 1800`、`PAIRS >= 1500`、`vocab >= 1000`、`checked >= 10` |
+
+**同形异义按义项登记，不按字符串**：`Next`（分页 / 向导）、`Cards`（分类 / 布局）、`Review`（评测 /
+审核）、`Console`（主机 / 控制台）都在 `EXCEPTIONS` 里写明理由。绝不允许「把整条键丢进例外」绕过一致性。
+
+闸门本身也修过两个真缺陷：
+
+- **假绿**：扫描器正则被双重转义、`[\u4e00-\u9fff]` 写成了字面反斜杠，实际只扫了 1953 对里的 223 对。
+  加了每道正则的命中下限断言，并**先证明它会红**（注入一条不一致 → 失败）。
+- **假红**：闸门⑦按大小写敏感比较，而运行期消费者都是 `nxCleanText(el).toLowerCase()` 再
+  `indexOf`。`支持 nexus mods` ↔ 词表 `支持 NEXUS MODS` 本来是**同一个**译法。修正为两侧都
+  `toLowerCase()` 后，混排大小写无需任何豁免；同时删掉一条真的死条目 `'开始免费试用'`（
+  `NX_PREMIUM_HERO_LABELS`，两处 `Start free trial` 都产出 `免费试用`，没有规则会产出它）。
+
+### 4. 引擎两处 UGC 加固（code review 发现）
+
+| 缺陷 | 表现 | 修复 |
+| --- | --- | --- |
+| B1 `rawPatterns` 通道不守 `ignore`/`allow` | `allow` 能穿透硬 UGC 区，UGC 被改写 | 与 `lookupScoped` 走同一套 `mayIgnore`：`isIgnored(el) → rule.allow → siteHardUgcHit → el.closest(rule.allow)` |
+| B2 文本通道未挡用户输入元素 | `Add a comment...` 这类草稿态文本可能被写入 | `translateTextNode` 硬闸 `parent.isContentEditable \|\| SKIP_TAGS.includes(parent.tagName)`；`allow` 不得指向裸 `TEXTAREA` |
+
+两条都**先证红再证绿**：B1 用真实锚套锚依赖卡（`DRGLib` / `samamstar` / `href` 逐字不变 + 时间正常翻译）；
+B2 用 `Add a comment...` 草稿文本不被改写。
+
+### 5. 校验结果
+
+| 校验 | 结果 |
+| --- | --- |
+| `npm run verify` | 退出码 0，**250 ok / 0 failed**：术语表 8 + smoke 24 + browser 91 + mod.io 30 + 固定枚举 10 + 多游戏 8 + community-section 40 + 手选偏好 15 + cleanup 24 |
+| `node --check` | `src/community-section.js`、`src/cleanup.js`、`src/engine.js`、`src/locals/{nexus,modio,thunderstore}.js`、`test/glossary.test.mjs`、`test/community-section.test.mjs` 全部 rc=0 |
+| 覆盖率快照 | 8 份全部 100%（thunderstore 66/66、nexus 427/427、modio 85/85 等，未命中 0） |
+| 两次构建 | 字节完全一致，`dist/mods-zh.user.js` **429829 B**，SHA-256 `965a64043dd952cbc259edc38495550d662058da6ea97d97d4ae4fad4b4b4566`，归一化（仅去 `@downloadURL`/`@updateURL`）`06b5c1d1d976848e4ea6570427ea5448faf3eb9e7a14c6c6694f3eefd6808aba` |
+| `git diff --check` | rc=0 |
+
+### 6. 未验证（如实记录）
+
+- `EXCEPTIONS` 里的键是**站点无关**的（N13）：同一英文键在三个站点都出现时，例外只按键名匹配，不区分站点。
+  本轮没有站点间真冲突，但结构上存在盲区。
+- `normalizeTerm` 只做小写与折叠空白，未剥尾部标点（N14）；`Add a comment...` 这类带省略号的键依赖精确匹配。
+- 确认窗口 900ms（长轮询兜底 2700ms）在极慢设备上仍可能偏短；实测样本是 240ms/390ms，余量约 2.3 倍。
+- Nexus 主站匿名抓取仍 403，本轮 Nexus 结论来自本机保存的真实页面 DOM 回放与实机取样，不宣称全站 live 覆盖。
+- mod.io 依赖卡片的独立匿名复现失败（`probe-dep*.mjs` 均返回 `No mods found for this collection`），
+  真实结构取自 `mo-v116c.json`。

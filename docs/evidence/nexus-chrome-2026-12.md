@@ -156,7 +156,7 @@ Eating disorder / Harmful substances。
 | AI-Generated Content | AI 生成内容 |
 | AI produced the majority of the code, or the UI, or the voices, the dialogue, the translations, music or other assets. | AI 生成了大部分代码、界面、语音、对话、翻译、音乐或其他资产。 |
 | AI Assisted | AI 辅助 |
-| Developer-led code, content, or mod assets, with limited AI involvement, AI texture upscaling, AI audio upscaling/cleaning, AI concept art not in final mod content. | 由开发者主导的代码、内容或模组资产，AI 参与有限：AI 材质放大、AI 音频放大 / 清理、未进入最终模组内容的 AI 概念图。 |
+| Developer-led code, content, or mod assets, with limited AI involvement, AI texture upscaling, AI audio upscaling/cleaning, AI concept art not in final mod content. | 由开发者主导的代码、内容或模组资产，AI 参与有限：AI 贴图放大、AI 音频放大 / 清理、未进入最终模组内容的 AI 概念图。 |
 | AI Media | AI 媒体 |
 | AI promotional art, thumbnails, videos, mod page descriptions or media outside of the mod content in-game. | 模组内容之外的 AI 宣传图、缩略图、视频、模组页描述或媒体。 |
 
@@ -383,3 +383,102 @@ headlessui listbox/popover 面板。
 - 旧页 `alt`（如通知齿轮）仍不在属性白名单，行为与 v1.0.14 一致。
 - 验证：`node test/browser.test.mjs` / `node test/cleanup.test.mjs`（jsdom，读 `dist/mods-zh.user.js`，
   需先本地 `node build.mjs`）。本轮新增用例见两个测试文件末尾的 v1.0.15 段落。
+
+## 12. v1.0.16 登录态复验：分类树 / 排序当前值 / Premium 卡 / 卡片菜单
+
+来源：登录态 Chrome（BSK browser）`https://www.nexusmods.com/games/escapefromduckov/mods`，
+原始 HTML `$PI_SCRATCH_DIR/nx-browse.html` / `nx-perpage.html` / `nx-perpage2.html`；
+摘要见 `docs/evidence/nexus-v116-probe.md`。
+
+### 12.1 分类过滤树：名称与计数是两个相邻 span
+
+```html
+<div class="group/checkbox flex gap-x-2 cursor-pointer …">
+  <span role="checkbox" data-e2e="checkbox-filter-gameplay" …></span>
+  <label><p class="text-body-md flex gap-x-1">
+    <span class="truncate text-neutral-moderate …">Quality of life</span>
+    <span class="text-neutral-subdued">(12)</span>
+  </p></label>
+</div>
+```
+
+- 实页 4 条：`玩法 (35)` / `杂项 (20)` / **`Quality of life (12)`** / `实用工具 (4)` ——
+  只有 `Quality of life` 仍是英文，说明「逐名称查表」这条路是通的，缺的是词条。
+- v1.0.15 的 `^(.+) \(([\d,]+)\)$` 计数正则只对「名称+计数同一文本节点」的旧形态有效，
+  对真实 DOM（已拆分）不生效，保留作兼容，不承担分类树的主要职责。
+- 本轮把 `NX_CATEGORY_VOCAB` 一次补全到 100+ 条：用户截图的 15 项（`Quality of life` /
+  `Quality of Life` / `Character Preset` / `Utilities for Players` / `Visual Effects/Particles` /
+  `Lighting` / `AI Assisted` / `AI Media` / `AI-Generated Content` / `Pornographic` / `Sexualised` /
+  `Cheating` / `Gameplay` / `Performance Optimization` / `Translation` / `User Interface` /
+  `Utilities`）+ Nexus 官方分类枚举（Skyrim / FO4 / HD2 / Stardew 等共用的那批）。
+- 同一批词表还服务卡片分类元数据（`data-e2e="mod-tile-category"`，实页已显示 `生活质量`）。
+
+### 12.2 排序按钮的**当前值**
+
+```html
+<button aria-label="排序依据" data-e2e="select-sort-by" id="headlessui-listbox-button-_r_c2_"
+        type="button" aria-haspopup="listbox" aria-expanded="false">
+  <span class="text-body-lg sm:text-body-md grow truncate text-left">Last Updated</span><svg …></svg>
+</button>
+```
+
+- 根因：`Last Updated` 在**触发按钮**上，而按钮不在 `[id^="headlessui-listbox-options"]` 面板里
+  （面板只在展开时挂出），v1.0.15 的两条 listbox 规则都盖不到它。
+- 规则：`pages: 'all'` + `[data-e2e="select-sort-by"], [data-e2e="select-sort-direction"],
+  [data-e2e="select-display"]`，词表 = 排序枚举（`NX_SORT_VOCAB`）+ 显示密度枚举（Standard / Compact / List）。
+- 锚点是站方固定控件标识（不是文案），汉化不改写属性值，重扫不失配。
+
+### 12.3 每页项数面板里的 Premium 推广卡（`md:block` 分支）
+
+```html
+<div class="mt-1.5 hidden border-t border-stroke-weak px-3 pt-3.5 pb-1.5 md:block">
+  <div class="flex items-center justify-between gap-x-4">
+    <p class="text-heading-xs text-neutral-strong">
+      <span>Get more</span><span class="block text-premium-strong">with Premium</span></p>
+    <img class="shrink-0 size-12" src="…/premium.svg"></div>
+  <p class="text-body-sm text-translucent-moderate mt-2.5 mb-4">
+    View more results for mods,<br> collections and media everywhere.</p>
+  <a class="nxm-button nxm-button-sm nxm-button-secondary-filled-strong justify-self-start"
+     href="https://www.nexusmods.com/premium"><span>Go Premium</span><svg …></svg></a>
+</div>
+```
+
+- 三处漏译：① `Get more` 与 `with Premium` 是**两个 span**（旧词表只有 `Learn more` / `with premium`
+  小写 p，对不上）；② 说明句被 `<br>` 拆成两个文本节点，整句 dict 命中不了；③ `Go Premium` 是链接内 span。
+- 处理：词典按**节点粒度**登记（`Get more` / `with Premium` / `View more results for mods,` /
+  `collections and media everywhere.` / `Go Premium`），引擎按归一化文本查表、前后空白原样补回；
+  `<a>` 元素与 `/premium` 落点一位不动（用例断言 href 不变）。
+
+### 12.4 每页项数（复核，未新增）
+
+实页 `每页 20 项` / `每页 40 项` / `每页 60 项` / `每页 80 项` 已全部生效（锁定项走同一条
+`^([\d,]+)\s+items?$`），本轮**不加**新规则。
+
+### 12.5 卡片右上角菜单按钮的读屏标签
+
+```html
+<button aria-label="Mod options" id="headlessui-menu-button-_r_cq_" aria-haspopup="menu"
+        aria-expanded="false" class="… absolute top-1.5 right-1.5 z-10 … md:opacity-0">
+```
+
+- 该按钮与卡片锚点（`a[href*="/mods/<id>"]`）是**兄弟**、不在链接内，因此不受卡片 ignore 影响；
+  browse 页型词库没有 `Mod options`（mod 页词库有，页型不同不装载）→ 一直是英文。
+- 规则：`pages: ['browse','game','collection','media']` + `button[id^="headlessui-menu-button"]`，
+  词表只有这一条属性文案。
+
+### 12.6 枚举下拉（无稳定锚点，按语义容器定域）
+
+用户截图的 Include 下拉里 15 项全是英文（登录态）。登录态取页时该下拉处于收起状态、面板 id 随机，
+本轮**没有**取到稳定面板元素，因此：
+
+- 词表 `NX_TAG_VOCAB` = 那 15 条策展标签的完整名称；
+- 定域 `selector: '[role="listbox"], [id^="headlessui-combobox-options"]'`（HeadlessUI 下拉/组合框的
+  通用语义），`pages: 'all'`；
+- 已选标签 chip（`data-e2e^="remove-filter-"`）的 chip 文本同样并进 `NX_TAG_VOCAB`，
+  用户输入仍由既有 `rawPatterns` 逐字节保留；
+- 卡片标题（硬 UGC）恰好叫 `Cheating`、正文里写 `Quality of life` 都不翻（`test/browser.test.mjs` 有用例）。
+
+### 12.7 回归（`test/browser.test.mjs`）
+
+「Nexus v1.0.16」用例覆盖：分类树 9 个名称（含大小写两态）与计数不变、排序当前值与显示密度、
+Premium 卡五段文案与 href、枚举下拉、卡片菜单 aria-label、卡片标题/正文反例、开关往返。

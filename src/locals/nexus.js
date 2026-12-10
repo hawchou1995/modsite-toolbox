@@ -168,7 +168,7 @@ const NX_NAV_VOCAB = Object.freeze({
     'Upload video': '上传视频',
     'Supporter images': '支持者图片',
     'Recently added': '最近添加',
-    'All mods': '所有模组',
+    'All mods': '全部模组',
     'All collections': '所有合集',
     'All games': '所有游戏',
     'All news': '所有新闻',
@@ -200,10 +200,15 @@ const NX_SORT_VOCAB = Object.freeze({
     'Last Updated': '最后更新',
     'Mod Name': '模组名称',
     'File Size': '文件大小',
-    'Last Comment': '最后评论',
+    'Last Comment': '最新评论',
     'Total Downloads': '总下载量',
     'Endorsements': '认可数',
     'Trending': '热门趋势',
+    /* 排序方向按钮（data-e2eid="select-sort-direction"）的当前值：
+     * 真机 nx-browse.html 该按钮内 span 文本 = Descending（第三方翻译插件渲染成「降序」），
+     * 词表原先只有排序键、没有方向值，按钮当前值一直显示英文。 */
+    'Ascending': '升序',
+    'Descending': '降序',
 });
 
 /* ---- 2026-12 内容偏好面板与营销卡词表（v1.0.15）----
@@ -241,7 +246,7 @@ const NX_CONTENT_PREF_ZH = Object.freeze({
         'AI 生成了大部分代码、界面、语音、对话、翻译、音乐或其他资产。',
     'AI Assisted': 'AI 辅助',
     'Developer-led code, content, or mod assets, with limited AI involvement, AI texture upscaling, AI audio upscaling/cleaning, AI concept art not in final mod content.':
-        '由开发者主导的代码、内容或模组资产，AI 参与有限：AI 材质放大、AI 音频放大 / 清理、未进入最终模组内容的 AI 概念图。',
+        '由开发者主导的代码、内容或模组资产，AI 参与有限：AI 贴图放大、AI 音频放大 / 清理、未进入最终模组内容的 AI 概念图。',
     'AI Media': 'AI 媒体',
     'AI promotional art, thumbnails, videos, mod page descriptions or media outside of the mod content in-game.':
         '模组内容之外的 AI 宣传图、缩略图、视频、模组页描述或媒体。',
@@ -267,13 +272,13 @@ const NX_CATEGORY_VOCAB = Object.freeze({
     'NPC': 'NPC 角色',
     'Overhauls': '大修',
     'Skills': '技能',
-    'Textures': '材质',
+    'Textures': '贴图',
     'User Interface': '用户界面',
     'Weapons': '武器',
     'Miscellaneous': '杂项',
     'Immersion': '沉浸感',
     'Buildings': '建筑',
-    'Models and Textures': '模型与材质',
+    'Models and Textures': '模型与贴图',
     'Utilities': '实用工具',
     'Vehicles': '载具',
     'Cheats': '作弊',
@@ -291,6 +296,128 @@ const NX_CATEGORY_VOCAB = Object.freeze({
     'Player': '玩家',
     'Characters': '角色',
     'Companions': '同伴',
+
+    /* ---------------- 2026-12 分类树 / 枚举下拉全量补齐（v1.0.16） ----------------
+     * 取证：docs/evidence/nexus-v116-probe.md §1（登录态 https://www.nexusmods.com/games/escapefromduckov/mods）。
+     * 实页结构：分类名与计数是**两个相邻 span**（名称在 span.truncate，计数在 span.text-neutral-subdued），
+     *   <label><p class="text-body-md flex gap-x-1">
+     *     <span class="truncate text-neutral-moderate …">Quality of life</span>
+     *     <span class="text-neutral-subdued">(12)</span></p></label>
+     * 因此逐名称精确命中即可（计数节点是纯数字，一位不动）；v1.0.15 的
+     * `^(.+) \(([\d,]+)\)$` 计数正则只对「名称+计数同一文本节点」的旧形态有效，保留作兼容。
+     * 下面这批同时用于分类树（[data-e2eid="category-filter"]）、卡片分类元数据（mod-tile-category）
+     * 与枚举下拉：一半来自用户截图的筛选树全量 15 项，一半来自 Nexus 官方分类枚举（各社区共用）。
+     * 大小写两种写法都登记（侧栏是 Quality of life，截图下拉是 Quality of Life）。 */
+    'Quality of life': '体验优化',
+    'Quality of Life': '体验优化',
+    'Quality Of Life': '体验优化',
+    'Character Preset': '角色预设',
+    'Character Presets': '角色预设',
+    'Utilities for Players': '玩家实用工具',
+    'Visual Effects/Particles': '视觉效果 / 粒子',
+    'Visual Effects': '视觉效果',
+    'Particles': '粒子',
+    'Lighting': '光照',
+    'AI Assisted': 'AI 辅助',
+    'AI Media': 'AI 媒体',
+    'AI-Generated Content': 'AI 生成内容',
+    'AI-Generated': 'AI 生成',
+    'Pornographic': '色情内容',
+    'Sexualised': '性化内容',
+    'Sexualized': '性化内容',
+    'Cheating': '作弊',
+    'Translation': '翻译',
+    'Translations': '翻译',
+    'Performance Optimization': '性能优化',
+    'Armor': '护甲',
+    'Armour - Shields': '护甲 - 盾牌',
+    'Weapons and Armour': '武器与护甲',
+    'Body, Face, and Hair': '身体、面部与头发',
+    'Clothing and Accessories': '服装与饰品',
+    'Bug Fixes': '缺陷修复',
+    'Cities, Towns, Villages, and Hamlets': '城市、城镇、村庄与村落',
+    'Collectables, Treasure Hunts, and Puzzles': '收集品、寻宝与解谜',
+    'Creatures and Mounts': '生物与坐骑',
+    'Dungeons': '地牢',
+    'Environmental': '环境',
+    'Followers & Companions': '随从与同伴',
+    'Followers & Companions - Creatures': '随从与同伴 - 生物',
+    'Guilds/Factions': '公会 / 派系',
+    'Items and Objects - Player': '物品与物件 - 玩家',
+    'Items and Objects - World': '物品与物件 - 世界',
+    'Locations - New': '地点 - 新增',
+    'Locations - Vanilla': '地点 - 原版',
+    'Magic - Gameplay': '魔法 - 玩法',
+    'Magic - Spells & Enchantments': '魔法 - 法术与附魔',
+    'Modders Resources': '模组作者资源',
+    'Patches': '补丁',
+    'Player homes': '玩家住宅',
+    'Presets - ENB and ReShade': '预设 - ENB 与 ReShade',
+    'ENB Presets': 'ENB 预设',
+    'Quests and Adventures': '任务与冒险',
+    'Races, Classes, and Birthsigns': '种族、职业与星座',
+    'Save Games': '存档',
+    'Shouts': '龙吼',
+    'Skills and Leveling': '技能与升级',
+    'Visuals and Graphics': '视觉与画面',
+    'Interface': '界面',
+    'Fonts': '字体',
+    'Music': '音乐',
+    'Sounds': '音效',
+    'Scripts': '脚本',
+    'Libraries': '库',
+    'Balance': '平衡',
+    'Economy': '经济',
+    'Enemies': '敌人',
+    'Bosses': '首领',
+    'Difficulty': '难度',
+    'Camera': '视角',
+    'Weather': '天气',
+    'Water': '水体',
+    'Sky': '天空',
+    'Grass': '草地',
+    'Foliage': '植被',
+    'Landscapes': '地貌',
+    'Interiors': '室内',
+    'New Lands': '新地域',
+    'Character Customization': '角色定制',
+    'Gear and Equipment': '装备与器具',
+    'Food and Drink': '食物与饮品',
+    'Alchemy Ingredients': '炼金材料',
+    'Craftable Items': '可制作物品',
+    'Furniture': '家具',
+    'Lighting and Shaders': '光照与着色器',
+    'Post-Processing': '后期处理',
+    'Textures and Materials': '贴图与材质',
+    'Animations and Behaviors': '动画与行为',
+    'Physics': '物理',
+    'Sound Effects': '音效',
+    'Voice Acting': '配音',
+});
+
+/* ---- 2026 策展标签枚举（v1.0.16）----
+ * 依据：用户截图的分类树 / Include 下拉（登录态）列出的 15 项固定英文标签，
+ * 与 Nexus 2026 版给每个模组标注的策展标签一致（分类树里同一批名称也会被勾选）。
+ * 登录态取页时该下拉处于收起状态（面板 id 随机），本轮没有取到稳定的面板元素，
+ * 因此这 15 条只在**语义容器**（[role="listbox"] / headlessui 组合框面板）里生效，
+ * 不进全局词库：模组标题、描述、作者与自由标签不在这些容器内，保持原文。 */
+const NX_TAG_VOCAB = Object.freeze({
+    'AI Assisted': 'AI 辅助',
+    'AI Media': 'AI 媒体',
+    'AI-Generated Content': 'AI 生成内容',
+    'Character Preset': '角色预设',
+    'Cheating': '作弊',
+    'Gameplay': '玩法',
+    'Lighting': '光照',
+    'Performance Optimization': '性能优化',
+    'Pornographic': '色情内容',
+    'Quality of Life': '体验优化',
+    'Quality of life': '体验优化',
+    'Sexualised': '性化内容',
+    'Translation': '翻译',
+    'User Interface': '用户界面',
+    'Utilities for Players': '玩家实用工具',
+    'Visual Effects/Particles': '视觉效果 / 粒子',
 });
 
 /* 语言筛选（browse 页 Language 组）。只翻语言枚举；模组里写的同名词不受影响。 */
@@ -301,7 +428,7 @@ const NX_LANGUAGE_VOCAB = Object.freeze({
     'Hebrew': '希伯来语',
     'Romanian': '罗马尼亚语',
     'Vietnamese': '越南语',
-    'Indonesian': '印度尼西亚语',
+    'Indonesian': '印尼语',
     'Ukrainian': '乌克兰语',
     'Turkish': '土耳其语',
     'Arabic': '阿拉伯语',
@@ -492,7 +619,7 @@ SITES.push({
             'All games': '所有游戏',
             'Recently added': '最近添加',
             'Your favourited games will be displayed here': '你收藏的游戏会显示在这里',
-            'All mods': '所有模组',
+            'All mods': '全部模组',
             'New': '最新',
             'Trending': '热门趋势',
             'Most endorsed': '认可最多',
@@ -512,7 +639,7 @@ SITES.push({
             'Interviews': '访谈',
             'Help': '帮助',
             'Contact': '联系我们',
-            'Give feedback': '反馈建议',
+            'Give feedback': '提交反馈',
             'FAQ': '常见问题',
             'API': 'API',
             'Game guides': '游戏指南',
@@ -622,7 +749,7 @@ SITES.push({
             'My games': '我的游戏',
             'Tracking Centre': '追踪中心',
             'Tracking centre': '追踪中心',
-            'Download history': '下载历史记录',
+            'Download history': '下载历史',
             'My content': '我的内容',
             'Add game': '添加游戏',
             'Hot Collections': '热门合集',
@@ -883,6 +1010,9 @@ SITES.push({
             'Downloads': '下载量',
             'Start free trial': '免费试用',
             'Display': '显示',
+            /* v1.0.16：筛选面板标签组的单数写法（实页两种写法都出现过，见 scoped 规则的 Includes/Excludes） */
+            'Include': '包含',
+            'Exclude': '排除',
 
             /* 语言枚举 */
             'Afrikaans': '南非荷兰语',
@@ -1164,6 +1294,22 @@ SITES.push({
             exclude: '[data-e2eid^="remove-filter-"]',
         },
         {
+            /* ---- 排序 / 显示密度控件的**当前值**（v1.0.16，登录态实页取证）----
+             * 取证：docs/evidence/nexus-v116-probe.md §2（真实 DOM）：
+             *   <button aria-label="排序依据" data-e2eid="select-sort-by" id="headlessui-listbox-button-_r_c2_"
+             *           aria-haspopup="listbox"><span class="text-body-lg sm:text-body-md grow truncate text-left">
+             *     Last Updated</span>…</button>
+             * 触发按钮**不在** [id^="headlessui-listbox-options"] 面板里（面板只在展开时挂出），
+             * 所以 v1.0.15 的两条 listbox 规则盖不到按钮上的当前值，一直显示英文。
+             * 锚点取站点自己的 data-e2eid（select-sort-by / select-sort-direction / select-display）：
+             * 它们是站方固定控件标识、不是文案，汉化不改写属性值，重扫不失配。
+             * 词表 = 排序枚举（NX_SORT_VOCAB）+ 显示密度枚举；正文与卡片不在这些控件里。 */
+            pages: 'all',
+            selector: '[data-e2eid="select-sort-by"], [data-e2eid="select-sort-direction"], ' +
+                '[data-e2eid="select-display"]',
+            dict: Object.assign({ 'Standard': '标准', 'Compact': '紧凑', 'List': '列表' }, NX_SORT_VOCAB),
+        },
+        {
             pages: ['browse'],
             selector: '[id^="headlessui-popover-panel"]',
             dict: {
@@ -1185,7 +1331,9 @@ SITES.push({
         {
             pages: ['browse'],
             selector: '[data-e2eid^="remove-filter-"], [data-e2eid="remove-all-filters"]',
-            dict: { 'Clear all': '全部清除', 'Remove filter for': '移除筛选' },
+            /* v1.0.16：已选标签 chip 显示的就是上面那批策展标签名，因此把 NX_TAG_VOCAB 并进来
+             * （只精确命中文档化的 15 条；chip 里的用户输入仍由上面的 rawPatterns 逐字节保留）。 */
+            dict: Object.assign({ 'Clear all': '全部清除', 'Remove filter for': '移除筛选' }, NX_TAG_VOCAB),
             patterns: [[/^Time range: (.+)$/, nxTimeRangeChip]],
             // "Title: <用户输入>"：按原始文本匹配，冒号后的值一位不动
             rawPatterns: [[/^(Title|Description|Author|Uploader): ([\s\S]*)$/, nxSearchChipLabel]],
@@ -1214,9 +1362,22 @@ SITES.push({
             pages: ['browse'],
             selector: '[id^="headlessui-listbox-options"] div[class~="md:block"]',
             dict: {
+                /* v1.0.15 的旧字面（保留兼容） */
                 'Learn more': '了解更多',
                 'with premium': '高级会员权益',
                 'Browse more results for mods, collections and media everywhere.': '随处浏览更多模组、合集与媒体结果。',
+                /* v1.0.16 实页真实字面（docs/evidence/nexus-v116-probe.md §3）：
+                 *   <p><span>Get more</span><span class="block text-premium-strong">with Premium</span></p>
+                 *   <p>View more results for mods,<br> collections and media everywhere.</p>
+                 *   <a href="https://www.nexusmods.com/premium"><span>Go Premium</span></a>
+                 * 「Get more」与「with Premium」是两个 span；说明句被 <br> 拆成两个文本节点，
+                 * 逐节点精确登记（引擎按归一化文本查表，前后空白由引擎原样补回）；
+                 * Go Premium 只改 span 文本，<a> 元素与 /premium 落点一位不动。 */
+                'Get more': '获取更多',
+                'with Premium': '高级会员权益',
+                'Go Premium': '开通会员',
+                'View more results for mods,': '随处查看更多模组、',
+                'collections and media everywhere.': '合集与媒体结果。',
             },
         },
         {
@@ -1406,6 +1567,33 @@ SITES.push({
                 'Total number of downloads, updates every 15 minutes.': '下载总次数，每 15 分钟更新一次。',
                 'Total number of downloads, updates every 15 minutes': '下载总次数，每 15 分钟更新一次',
             },
+        },
+        {
+            /* ---- 标签 / 分类枚举下拉（v1.0.16）----
+             * 依据：用户截图的 Include 下拉里 15 项全是英文（登录态），名称与 NX_TAG_VOCAB 一致；
+             * 登录态取页时该下拉处于收起状态、面板 id 随机，本轮没有取到稳定的面板锚点。
+             * 因此按**语义容器**定域：[role="listbox"]（HeadlessUI 下拉/组合框的通用语义）与
+             * [id^="headlessui-combobox-options"]（标签 Include 组合框面板）。
+             * 词表只收那 15 条策展标签的完整名称；正文、模组名、作者名不在这些容器里，保持原文。
+             * 页型收窄（code review N1）：`pages: 'all'` 会让 mod 页/个人页上的任意 listbox 都
+             * 参与查表，而 NX_TAG_VOCAB 里 Gameplay / Lighting / Translation / Cheating 这类词
+             * 与**自由标签**撞名概率不低；本站策展枚举只出现在浏览/游戏/合集/媒体四类列表页。
+             * exclude 与同文件更保守的先例（筛选 chip 的 remove-filter 按钮）保持同一口径。 */
+            pages: ['browse', 'game', 'collection', 'media'],
+            selector: '[role="listbox"], [id^="headlessui-combobox-options"]',
+            exclude: '[data-e2eid^="remove-filter-"]',
+            dict: NX_TAG_VOCAB,
+        },
+        {
+            /* ---- 卡片右上角菜单按钮的读屏标签（v1.0.16，实页）----
+             * 实页：<button aria-label="Mod options" id="headlessui-menu-button-_r_cq_"
+             *        aria-haspopup="menu" aria-expanded="false" …>
+             * 该按钮与卡片锚点（a[href*="/mods/<id>"]）是兄弟、不在链接内，因此不走卡片 ignore；
+             * browse 页型词库没有 'Mod options' 这条（mod 页词库有，但页型不同不装载），一直英文。
+             * 只按站点自己的 headlessui 菜单按钮 id 前缀定域，词表只有这一条属性文案。 */
+            pages: ['browse', 'game', 'collection', 'media'],
+            selector: 'button[id^="headlessui-menu-button"]',
+            dict: { 'Mod options': '模组选项' },
         },
         {
             /* 旧版文件页（/<game>/mods/<id>）导航图标的原生 title 属性：
