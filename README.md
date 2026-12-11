@@ -40,6 +40,11 @@
   · mod.io 游戏内模组列表页 `/g/<game>/m`（v1.0.13 落到 `global` 页型、整页英文）：新增 `mods` 页型（`alias` 到 `game`，带 slug 的详情页仍判 `mod`），把该页型加进 `select option` 的筛选枚举规则并补 `Today` / `Most subscribers` / `Highest rated`；顶栏 `Browse games` / `My library` / `My content`（按 `/g` `/library` `/content` 落点定域）、平台折叠按钮读屏标签 `N 个更多平台`（保留数字）、区块标题 `Trending / Recently added / Top rated / Most popular / Last updated`（`a[href*="/m?"] h6`，模组卡片的 `/m/<slug>` 仍整棵 UGC 保护）、移动菜单触发按钮 `title`（按稳定结构 `a.mod-button-transition.tw-size-7[href="#"]` 定域）。
   · Thunderstore：被依赖项列表 `/c/<社区>/p/<作者>/<包>/dependants/` 纳入同一套「裸路径进入、没有显式 `section` 时默认 All」的范围；手选状态**按包独立**记忆，作用域口径与社区主页 / 作者列表一致（显式 `section` 含空值与重复项、其他查询值、hash 一律原样保留）。
   · **已知边界**：`alt` 不在引擎属性白名单，`User avatar` / 通知齿轮的 `alt` 仍是原文（只影响读屏）；本轮不扩 `alt` 通道，避免把 UGC 图片的替代文本一起卷入。Nexus 主站匿名 403 仍在，上述结论来自真实页面 DOM 回放与实机取样，不宣称全站 live 覆盖。
+- **排序下拉汉化与默认排序改为「最后更新」（v1.0.17，取证见 `docs/evidence/thunderstore-sort-v117.md`）**：
+  · **排序键值漏译**：社区/作者/依赖列表的排序触发器 `#packageOrder`（当前值是夹在两个 `<svg>` 之间的裸文本节点）与 Radix 菜单项 `button[role=menuitemradio].select__option` 此前没有 `Trending` / `New & Trending` 词条，停在英文。新增 `TS_SORT_ZH`（`Trending`→热门趋势，与 Nexus / mod.io 统一；`New & Trending`→最新与热门趋势；其余四项沿用既有译法），规则按页型限定 `community` / `author` / `package`（依赖列表页同属 `package`，包详情页整页没有 select）。社区总览 `/communities/` 的另一套排序（`Sort communities by` / `Name` / `Latest` / `Popular`）一并补齐，锚点是被翻译的 `aria-label`，因此写双态。
+  · **默认排序改为最后更新**：站点排序参数是 `ordering`（`?order=` 无效），站点自身默认 `V(){ return Z() ? "trending" : "last-updated" }`，页面环境 `VITE_ENABLE_TRENDING_SORT=true` ⇒ 默认就是 Trending。新增 `src/community-order.js`：无 `ordering` 且无手选时补 `ordering=last-updated`；显式参数一个字节都不动；真实点击菜单项记为手选（按社区/依赖页分键，sessionStorage + 6 小时 TTL），之后裸 URL 按手选恢复——因为选中站点默认值时站点会把参数从 URL 删掉，不记账就会与默认值互相顶。与分区默认值**合成一次导航**（`sectionTargetUrl()` 带本模块片段），自己导航前必须有 `#packageOrder` 证据，补过之后站点若又删参数则由防循环标记兜住。
+  · **说明**：用户截图里下拉中的「最新最热」不是本脚本产生的（仓库、产物与全部历史均无该串；引擎只改文本节点与 `placeholder`/`aria-label`/`title`，不增删或重排节点），而是浏览器第三方翻译扩展对 `New & Trending` 的机器翻译。
+- **本轮用户可见范围（v1.0.17）**：Thunderstore 社区/作者/依赖列表与社区总览的排序下拉文案；列表页默认排序由 Trending 改为 Last updated。不改变显式 `ordering`、用户手选、分区与分类参数、hash；模组名、作者、描述不变。
 - **固定界面全集补译、术语表与返回社区修复（v1.0.16，取证见 `docs/evidence/nexus-v116-probe.md`、`docs/evidence/modio-v116-probe.md`、`docs/evidence/thunderstore-back-nav-v116.md`）**：
   · **Thunderstore 从模组详情返回社区仍停在「模组（不含 AI）」**：`sectionListingShellSeen()` 把「列表外壳已出现」当成「页面没有分区组」的判据，而 SPA 返回是**分阶段渲染**（实测外壳+卡片 ≈240ms、分区组 ≈390ms），于是在中间态就写死了 `decided`，之后真分区组出现也不再补 `section=all`。现在改成可撤销判定：外壳出现只记 `shellSeenAt`，必须等 `SECTION_NO_SECTIONS_GRACE_MS`（默认 900ms）的确认窗口过去仍未见到分区组才定论 `no-sections`；窗口内保持 `waiting` 且不写 `decided`。长轮询页面 `readyState` 永远不是 `complete`，因此确认条件写成 `elapsed >= GRACE && (readyState === 'complete' || elapsed >= GRACE * 3)`，不会把守卫挂到 15s 预算耗尽。终态记录从 `Set` 改为 `Map`（可回读），且只在 `location.replace` 成功之后才记为 `applied`。
   · **Nexus Mods 固定界面全集**：分类枚举 41 → **125** 项（含截图里的 `Quality of life` / `Utilities for Players` / `Visual Effects/Particles` 等整组）、新增 16 条自由标签词表；排序按钮**当前值**新增 `select-sort-by` / `select-sort-direction` 两条定域规则（按钮自身带 `aria-label="排序依据"`，值文本在子 `span` 里，因此选择器按 `data-e2eid` 锚定、不锁标签名）；下拉面板 `[role="listbox"]` 与 `[id^="headlessui-combobox-options"]` 按页型 `browse`/`game`/`collection`/`media` 定域，并 `exclude` 掉 `[data-e2eid^="remove-filter-"]`（已选条件 chip 上的删除按钮不是选项）；浏览页 `Include` / `Exclude` 与 Premium 每页项数下拉卡（含锁定项）一并补齐。模组名、作者、描述、自由标签、链接落点与 `option.value` 逐字节不动。
@@ -56,7 +61,7 @@
   · **广告净化（可逆）**：Nexus 的三处会员推广——顶部促销窄条（`div.bg-premium-weak`，须内含指向官方会员落点的 `a.nxm-button`）、页面内 Premium 大横幅（`div.border-premium-moderate`）与页脚「支持 NEXUS MODS」的 Premium 试用邀请——以及 Steam 联盟卡（instant-gaming 商品落点 + `Affiliate link` 标识）都登记为净化目标，关闭开关即逐条还原；账号管理、到期/取消与真实下载入口不动；Nexus 页面上的 Vortex 介绍属于站方功能说明，留在页面上。
 - 覆盖：`thunderstore.io`；Nexus Mods 根域及 `www`、`users`、`forums`、`help`、`wiki`、`api-docs`、`next` 一方子域路由；`mod.io` 与 `docs.mod.io`
 - 产物：单文件 `dist/mods-zh.user.js`，无外部依赖、无网络请求；GM 接口只用 `GM_getValue/GM_setValue/GM_registerMenuCommand/GM_unregisterMenuCommand/GM_openInTab/unsafeWindow`（`unsafeWindow` 仅用于检测兼容读写页面标记）
-- 当前版本：`v1.0.16`
+- 当前版本：`v1.0.17`
 
 ## 安装
 
@@ -112,7 +117,7 @@
 - **检测兼容：已开启 / 已关闭**（v1.0.8，旧 Nexus 上默认开启）—— 沿站点自己的广告拦截检测函数（动态命名，按源码形态识别：`window.blockingAds` 赋值 + `Cookies.get('ab')` + `Cookies.set('ab')`）做可逆包装：检测参数固定为 **false** 后调用原函数，保留它自己的 expiry 与 `NexusConsent` 门禁，因此写入的是 `ab=0|<exp>` 而不是 `1|<exp>`。关闭后函数与 `areAdsBlocked` 恢复原实现，已写过的 cookie 状态与已渲染档位需要刷新（状态会提示 `needsReload`）。**不碰**随机 probe（`/api/scripts/adsservice.js` 的 `window.<token> = true` 只代表脚本已执行，不改写）、`adShieldActive`（AdShield 灰度总开关）与新前端 React context 的 `adsBlockedByUser`；**不 mock/替换 Cookies、fetch、XHR、定时器，不伪造 Premium，不改 `download-url` 或 DOM 上的 `download-speed`**。拿不到页面主 realm（`unsafeWindow`）或本页没有该检测脚本时，菜单如实显示「不可用 / 等待检测脚本」，不会假装成功
 - **重新扫描当前页面** —— 站点改版后手动补扫
 - **版本号（站点名）** —— 显示当前站点、页型、词条数、替换计数与两个新开关的状态（版本号随 `package.json` 走，不写死在菜单文案里）
-测试：`npm run verify` 共 250 项（术语表 8 + 最小 DOM 24 + jsdom 91 + mod.io 30 + 固定枚举 10 + 多游戏 8 + 默认分区 All 40 + 手选偏好 15 + 广告净化/检测兼容 24），另有 8 份取证快照覆盖率全部 100%（`docs/evidence/modio.txt` 85 行）。历史：v1.0.8 115 项、v1.0.9 137 项、v1.0.10 168 项、v1.0.11 174 项、v1.0.12 196 项、v1.0.13 204 项、v1.0.14 204 项、v1.0.15 229 项。
+测试：`npm run verify` 共 262 项（术语表 8 + 最小 DOM 24 + jsdom 95 + mod.io 30 + 固定枚举 10 + 多游戏 8 + 默认分区 All 40 + 默认排序 8 + 手选偏好 15 + 广告净化/检测兼容 24），另有 8 份取证快照覆盖率全部 100%（`docs/evidence/modio.txt` 85 行）。历史：v1.0.8 115 项、v1.0.9 137 项、v1.0.10 168 项、v1.0.11 174 项、v1.0.12 196 项、v1.0.13 204 项、v1.0.14 204 项、v1.0.15 229 项、v1.0.16 250 项。
 
 关于「下载档位」的边界：一组同账号、同文件（74231）、同入口的 200 对照显示，`ab` 不存在时服务端渲染 `download-speed="reduced"`，`ab=0|<exp>` 时为 `standard`；随后 3 次对照均返回 HTTP 403（风控/限流），因此这只是**一组观测**，不等于稳定可复现。另有一点必须说清：两种状态下 `download-url` 都是站点自己输出的 `#ERROR-download-location-not-found` 占位符，本次观察到的可用 CDN 下载由既有第三方扩展发起，**真实大流量速度对照仍未完成**（唯一一次 Range 样本 1024 B / 612 ms / HTTP 206，不能代表任何档位）。本脚本不改 `download-url`、不改 DOM 档位伪装成功，也不承诺任何实际网速。
 
@@ -167,7 +172,7 @@ mods-zh/
 ```bash
 npm install
 npm run build      # src/ → dist/mods-zh.user.js
-npm test           # 250 项：8 术语表 + 24 最小 DOM + 91 jsdom + 30 mod.io + 10 固定枚举 + 8 多游戏 + 40 默认分区 + 15 手选偏好 + 24 广告净化/检测兼容
+npm test           # 262 项：8 术语表 + 24 最小 DOM + 95 jsdom + 30 mod.io + 10 固定枚举 + 8 多游戏 + 40 默认分区 + 8 默认排序 + 15 手选偏好 + 24 广告净化/检测兼容
 npm run coverage   # 对照 docs/evidence/ 快照算词条覆盖率（静态匹配，不验证 selector/ignore/DOM）
 npm run verify     # 以上全套
 ```

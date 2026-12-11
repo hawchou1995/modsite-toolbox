@@ -435,6 +435,47 @@ const TS_UPLOAD_HELP_ZH = Object.freeze({
     'Double-check your selections and hit "Submit" when you\'re ready!': '请仔细核对所选内容，确认无误后点击“提交”！',
 });
 
+/* ---------------- 排序下拉选项（v1.0.17） ----------------
+ * 实页取证 2026-12-10（headless Chrome，https://thunderstore.io/c/gtfo/ 与 /c/gtfo/p/BepInEx/，
+ * 原始输出见 docs/evidence/thunderstore-sort-v117.md）：
+ *   触发器 <button id="packageOrder" aria-haspopup="menu" data-state="closed"
+ *            class="button … select__trigger select__trigger--variant--default …">
+ *            <svg data-icon="arrow-trend-up" …></svg>Trending<svg data-icon="caret-down" …></svg></button>
+ *           当前值是**裸文本节点**（夹在两个 svg 之间），没有包裹元素；
+ *   菜单点开才挂到 body（Radix portal）：
+ *     <div role="menu" class="dropdown dropdown--variant--primary select" data-radix-menu-content>
+ *       <div role="group" class="dropdown__radio-group">
+ *         <button role="menuitemradio" aria-checked="true" data-state="checked"
+ *                 class="dropdown__item dropdown__item--variant--primary select__option">Trending</button>
+ *         … New & Trending / Last updated / Newest / Most downloaded / Top rated
+ * 站点 bundle（/assets/PackageSearch-*.js）里的选项表与默认值：
+ *   $e = [Updated「Last updated」, Created「Newest」, Downloaded「Most downloaded」, Rated「Top rated」]
+ *   rs = [Trending「Trending」, NewAndTrending「New & Trending」, ...$e]   ← VITE_ENABLE_TRENDING_SORT=true 时启用
+ *   function V(){ return Z() ? "trending" : "last-updated" }              ← 站点默认排序就是 Trending
+ * 触发器与选项共用同一张表：站点选中哪一项，触发器文本就是哪一项的 label。
+ * 词条只在这两条受限规则里生效（#packageOrder 与菜单项），不进页面级字典——
+ * Trending / Newest 这类词在模组标题、作者名、描述里都可能出现。 */
+const TS_SORT_ZH = Object.freeze({
+    'Trending': '热门趋势',
+    'New & Trending': '最新与热门趋势',
+    'Last updated': '最后更新',
+    'Newest': '最新发布',
+    'Most downloaded': '下载量最多',
+    'Top rated': '评分最高',
+});
+
+/* 社区总览 /communities/ 的排序下拉（同一个 Select 组件，另一组选项）：
+ *   <button aria-label="Sort communities by" class="… select__trigger …"><svg data-icon="fire"/>Popular</button>
+ *   选项（role=menuitemradio）：Name / Latest / Popular，默认 Popular。
+ * 触发器的 aria-label 本身也要翻，锚点必须写双态（code review N8 的同一课：
+ * 属性先被改成中文后，单态英文锚点就再也命不中这颗按钮）。 */
+const TS_COMMUNITIES_SORT_ZH = Object.freeze({
+    'Sort communities by': '按社区排序',
+    'Name': '名称',
+    'Latest': '最新',
+    'Popular': '热门',
+});
+
 SITES.push({
     id: 'thunderstore',
     name: 'Thunderstore',
@@ -1081,6 +1122,37 @@ SITES.push({
             patterns: [
                 [/^([\d,]+)\s+other mods?$/i, '$1 个其他模组'],
             ],
+        },
+        /* ---------------- 排序下拉（v1.0.17） ----------------
+         * 触发器与菜单项共用 TS_SORT_ZH（定义与实页取证见文件上方常量区）。
+         * 触发器用站点自己的 id #packageOrder 锚定（列表页各有一个实例：
+         * 主区 package-search__sorting 与抽屉 package-search__drawer-sorting）；
+         * 菜单项是 Radix portal 挂到 body 的 button[role=menuitemradio].select__option，
+         * 没法用后代选择器挂到触发器上，因此按页型限定。
+         * 页型口径（实测 2026-12-10）：
+         *   · 社区页 /c/<社区>/、作者页 /c/<社区>/p/<作者>/：select__trigger 只有 #packageOrder 两个实例；
+         *   · 依赖列表 …/dependants/（页型 package）：同样有 #packageOrder，触发器文本 Trending；
+         *   · 包详情页与上传页：整页没有 select__trigger（0 个），规则不会命中任何东西。 */
+        {
+            pages: ['community', 'author', 'package'],
+            selector: '#packageOrder',
+            dict: TS_SORT_ZH,
+        },
+        {
+            pages: ['community', 'author', 'package'],
+            selector: '[role="menuitemradio"][class*="select__option"]',
+            dict: TS_SORT_ZH,
+        },
+        /* 社区总览的排序下拉：锚点是被翻译的 aria-label，必须双态（见常量区说明）。 */
+        {
+            pages: ['communities'],
+            selector: 'button[aria-label="Sort communities by"], button[aria-label="按社区排序"]',
+            dict: TS_COMMUNITIES_SORT_ZH,
+        },
+        {
+            pages: ['communities'],
+            selector: '[role="menuitemradio"][class*="select__option"]',
+            dict: TS_COMMUNITIES_SORT_ZH,
         },
     ],
 

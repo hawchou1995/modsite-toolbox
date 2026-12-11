@@ -211,6 +211,8 @@ function watchUrl() {
         communityPrefsOnUrlChange();
         // 社区/作者列表默认分区（独立于汉化开关，按 URL 自行判定）
         communitySectionSync();
+        // 列表页默认排序（最后更新）；分区模块要改写时由它带上本模块的片段
+        try { communityOrderSync(); } catch (e) { /* 模块未提供 */ }
     };
     for (const fn of ['pushState', 'replaceState']) {
         const orig = history[fn];
@@ -246,6 +248,8 @@ function watchUrl() {
         /* 真实手选偏好先于默认 All 判定：命中就恢复并标记手选，默认模块不会再改写 */
         communityPrefsBoot();
         communitySectionBoot();
+        /* 默认排序（最后更新）在分区之后启动：分区要改写时由它带上排序片段 */
+        try { communityOrderBoot(); } catch (e) { /* 模块未提供 */ }
         const ok = boot();
         if (!ok) return;
         registerMenu();
@@ -257,6 +261,7 @@ function watchUrl() {
         API.ads = cleanupStatus;
         API.section = communitySectionStatus;
         API.prefs = communityPrefsStatus;
+        API.order = communityOrderStatus;
         API.detect = detectCompatibilityStatus;
         API.setCleanupEnabled = setCleanupEnabled;
         API.setDetectCompatEnabled = setDetectCompatEnabled;

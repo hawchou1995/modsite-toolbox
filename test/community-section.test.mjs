@@ -148,6 +148,9 @@ function makeEnv(opts) {
     if (o.guardNav) w.__MODS_ZH_SECTION_GUARD_NAV_MS__ = o.guardNav;
     if (o.quiet !== undefined) w.__MODS_ZH_SECTION_QUIET_MS__ = o.quiet;
     if (o.noSections !== undefined) w.__MODS_ZH_SECTION_NO_SECTIONS_MS__ = o.noSections;
+    /* 本文件只测分区：排序默认值（community-order）默认关掉，避免它的片段混进目标 URL 断言。
+     * 「两个默认值合成一次导航」由 test/community-order.test.mjs 单独覆盖。 */
+    if (!o.order) w.__MODS_ZH_ORDER_DEFAULT__ = '';
     w.eval(CODE);
     const env = { dom, w, d: w.document, nav };
     liveEnvs.push(env);

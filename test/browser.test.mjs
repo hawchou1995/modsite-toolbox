@@ -3618,6 +3618,140 @@ await test('Nexus v1.0.16 N1 对照：同样的 listbox 在浏览列表页仍然
     dom.window.close();
 });
 
+/* ---------------- v1.0.17：Thunderstore 排序下拉（用户报告默认项 Trending 未汉化） ----------------
+ * 实页结构（2026-12-10 headless Chrome，docs/evidence/thunderstore-sort-v117.md）：
+ *   触发器 #packageOrder 的当前值是夹在两个 <svg> 之间的**裸文本节点**；
+ *   菜单项是 Radix portal 挂到 body 的 button[role=menuitemradio].select__option。
+ * 站点 bundle 的默认值是 V(){ return Z() ? "trending" : "last-updated" } ⇒ 默认排序就是 Trending。 */
+const TS_SORT_HTML = `<!DOCTYPE html><html><body>
+  <div class="package-search">
+    <div class="package-search__listing-actions">
+      <div class="package-search__sorting">
+        <button type="button" id="packageOrder" aria-haspopup="menu" aria-expanded="false" data-state="closed"
+                class="button button--variant--secondary button--size--medium select__trigger select__trigger--variant--default select__trigger--size--medium">
+          <svg data-prefix="fas" data-icon="arrow-trend-up" class="svg-inline--fa fa-arrow-trend-up icon icon--inline" role="img" aria-hidden="true"></svg>Trending<svg data-prefix="fas" data-icon="caret-down" class="svg-inline--fa fa-caret-down icon icon--inline" role="img" aria-hidden="true"></svg>
+        </button>
+      </div>
+    </div>
+    <div class="package-search__packages">
+      <div class="card-package">
+        <a class="card-package__title" id="ugc-title" href="/c/gtfo/p/Someone/Trending/">Trending</a>
+        <div class="card-package__description" id="ugc-desc">New &amp; Trending pack for GTFO.</div>
+        <div id="ugc-plain">Trending</div>
+      </div>
+    </div>
+  </div>
+</body></html>`;
+
+/* 菜单是点开才挂到 body 的 portal，用 DOM API 构造（innerHTML 拼不出真实层级关系时更稳） */
+function tsSortMenu(d, labels) {
+    const wrap = d.createElement('div');
+    wrap.setAttribute('data-radix-popper-content-wrapper', '');
+    const content = d.createElement('div');
+    content.setAttribute('role', 'menu');
+    content.className = 'dropdown dropdown--variant--primary select';
+    const group = d.createElement('div');
+    group.setAttribute('role', 'group');
+    group.className = 'dropdown__radio-group';
+    labels.forEach((text, i) => {
+        const b = d.createElement('button');
+        b.type = 'button';
+        b.setAttribute('role', 'menuitemradio');
+        b.setAttribute('aria-checked', i === 0 ? 'true' : 'false');
+        b.setAttribute('data-state', i === 0 ? 'checked' : 'unchecked');
+        b.className = 'dropdown__item dropdown__item--variant--primary select__option';
+        b.appendChild(d.createTextNode(text));
+        group.appendChild(b);
+    });
+    content.appendChild(group);
+    wrap.appendChild(content);
+    return wrap;
+}
+
+const TS_SORT_LABELS = ['Trending', 'New & Trending', 'Last updated', 'Newest', 'Most downloaded', 'Top rated'];
+const TS_SORT_ZH = ['热门趋势', '最新与热门趋势', '最后更新', '最新发布', '下载量最多', '评分最高'];
+
+await test('Thunderstore v1.0.17：社区页排序触发器与菜单项全部中文化', async () => {
+    const dom = boot(TS_SORT_HTML, 'https://thunderstore.io/c/gtfo/');
+    const d = dom.window.document;
+    await wait(120);
+    assert.strictEqual(d.getElementById('packageOrder').textContent.replace(/\s+/g, ' ').trim(),
+        '热门趋势', '排序触发器当前值 Trending 未翻译');
+    d.body.appendChild(tsSortMenu(d, TS_SORT_LABELS));
+    await wait(180);
+    const got = [...d.querySelectorAll('[role="menuitemradio"][class*="select__option"]')]
+        .map(b => b.textContent.trim());
+    assert.deepStrictEqual(got, TS_SORT_ZH, '排序菜单项未全部中文化：' + JSON.stringify(got));
+    /* 开关关闭：触发器与菜单项逐字还原 */
+    const api = dom.window.__MODS_ZH__;
+    api.setEnabled(false);
+    assert.strictEqual(d.getElementById('packageOrder').textContent.replace(/\s+/g, ' ').trim(),
+        'Trending', '关闭开关后触发器未还原');
+    assert.deepStrictEqual([...d.querySelectorAll('[role="menuitemradio"][class*="select__option"]')]
+        .map(b => b.textContent.trim()), TS_SORT_LABELS, '关闭开关后菜单项未还原');
+    dom.window.close();
+});
+
+await test('Thunderstore v1.0.17：排序词条不穿透 UGC（标题/描述/无容器文本）', async () => {
+    const dom = boot(TS_SORT_HTML, 'https://thunderstore.io/c/gtfo/');
+    const d = dom.window.document;
+    await wait(120);
+    assert.strictEqual(d.getElementById('ugc-title').textContent.trim(), 'Trending',
+        '模组标题里的 Trending 被改写');
+    assert.strictEqual(d.getElementById('ugc-title').getAttribute('href'),
+        '/c/gtfo/p/Someone/Trending/', '模组链接被改写');
+    assert.strictEqual(d.getElementById('ugc-desc').textContent.trim(),
+        'New & Trending pack for GTFO.', '描述里的 New & Trending 被改写');
+    assert.strictEqual(d.getElementById('ugc-plain').textContent.trim(), 'Trending',
+        '排序词条泄漏到页面级（无容器文本被改写）');
+    dom.window.close();
+});
+
+await test('Thunderstore v1.0.17：作者页同样翻译，首页不翻译（页型收窄不是关掉也不是放开）', async () => {
+    const author = boot(TS_SORT_HTML, 'https://thunderstore.io/c/gtfo/p/BepInEx/');
+    await wait(120);
+    assert.strictEqual(author.window.document.getElementById('packageOrder')
+        .textContent.replace(/\s+/g, ' ').trim(), '热门趋势', '作者页排序触发器未翻译');
+    author.window.close();
+
+    const home = boot(TS_SORT_HTML, 'https://thunderstore.io/');
+    await wait(120);
+    assert.strictEqual(home.window.document.getElementById('packageOrder')
+        .textContent.replace(/\s+/g, ' ').trim(), 'Trending', '首页不该命中排序规则（页型收窄失效）');
+    home.window.close();
+});
+
+/* 社区总览 /communities/ 的排序下拉：锚点就是被翻译的 aria-label，必须双态 */
+const TS_COMMUNITIES_SORT_HTML = `<!DOCTYPE html><html><body>
+  <div class="communities__sort">
+    <button type="button" id="cs-trigger" aria-label="Sort communities by" aria-haspopup="menu" data-state="closed"
+            class="button button--variant--secondary select__trigger select__trigger--variant--default">
+      <svg data-icon="fire" class="icon" aria-hidden="true"></svg>Popular
+    </button>
+  </div>
+</body></html>`;
+
+await test('Thunderstore v1.0.17：社区总览排序下拉（aria-label 双态锚点 + 选项）', async () => {
+    const dom = boot(TS_COMMUNITIES_SORT_HTML, 'https://thunderstore.io/communities/');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    await wait(120);
+    const trig = d.getElementById('cs-trigger');
+    assert.strictEqual(trig.getAttribute('aria-label'), '按社区排序', 'Sort communities by 未翻译');
+    assert.strictEqual(trig.textContent.replace(/\s+/g, ' ').trim(), '热门', '触发器当前值 Popular 未翻译');
+    d.body.appendChild(tsSortMenu(d, ['Name', 'Latest', 'Popular']));
+    await wait(180);
+    assert.deepStrictEqual([...d.querySelectorAll('[role="menuitemradio"][class*="select__option"]')]
+        .map(b => b.textContent.trim()), ['名称', '最新', '热门'], '社区总览排序选项未中文化');
+    /* 站点重渲染路径：aria-label 已是中文，单态英文锚点会失效，双态必须仍然命中 */
+    trig.lastChild.nodeValue = ' Popular';
+    await wait(20);
+    api.rescan();
+    assert.strictEqual(trig.textContent.replace(/\s+/g, ' ').trim(), '热门',
+        '站点重渲染后双态锚点失效，可见文本永久留英文');
+    dom.window.close();
+});
+
 console.log('\n' + passed + ' passed, ' + failures.length + ' failed');
 if (failures.length) {
     for (const f of failures) console.error('\n--- ' + f.name + '\n' + (f.error && f.error.stack || f.error));

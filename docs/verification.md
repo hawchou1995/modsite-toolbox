@@ -811,7 +811,7 @@ B2 用 `Add a comment...` 草稿文本不被改写。
 | `npm run verify` | 退出码 0，**250 ok / 0 failed**：术语表 8 + smoke 24 + browser 91 + mod.io 30 + 固定枚举 10 + 多游戏 8 + community-section 40 + 手选偏好 15 + cleanup 24 |
 | `node --check` | `src/community-section.js`、`src/cleanup.js`、`src/engine.js`、`src/locals/{nexus,modio,thunderstore}.js`、`test/glossary.test.mjs`、`test/community-section.test.mjs` 全部 rc=0 |
 | 覆盖率快照 | 8 份全部 100%（thunderstore 66/66、nexus 427/427、modio 85/85 等，未命中 0） |
-| 两次构建 | 字节完全一致，`dist/mods-zh.user.js` **429829 B**，SHA-256 `965a64043dd952cbc259edc38495550d662058da6ea97d97d4ae4fad4b4b4566`，归一化（仅去 `@downloadURL`/`@updateURL`）`06b5c1d1d976848e4ea6570427ea5448faf3eb9e7a14c6c6694f3eefd6808aba` |
+| 两次构建 | 字节完全一致，`dist/mods-zh.user.js` **429829 B**，SHA-256 `965a64043dd952cbc259edc38495550d662058da6ea97d97d4ae4fad4b4b4566`，归一化（仅去 `@downloadURL`/`@updateURL`）`04f5f2145df8cc73e49d16a7f918ce7c789a296d1e85c4244db3f2aef81aa780`（早前记的 `06b5c1d1…` 是错的，已用两种独立方法重算修正） |
 | `git diff --check` | rc=0 |
 
 ### 6. 未验证（如实记录）
@@ -823,3 +823,57 @@ B2 用 `Add a comment...` 草稿文本不被改写。
 - Nexus 主站匿名抓取仍 403，本轮 Nexus 结论来自本机保存的真实页面 DOM 回放与实机取样，不宣称全站 live 覆盖。
 - mod.io 依赖卡片的独立匿名复现失败（`probe-dep*.mjs` 均返回 `No mods found for this collection`），
   真实结构取自 `mo-v116c.json`。
+
+## v1.0.17 · Thunderstore 排序下拉汉化与默认排序（2026-12）
+
+取证文档：`docs/evidence/thunderstore-sort-v117.md`（curl SSR + headless Chrome 实页 + 站点 bundle）。
+
+### 1. 用户报告与溯源
+
+| 报告 | 结论 | 依据 |
+|---|---|---|
+| 排序触发器与下拉里的 `Trending` 没汉化 | 属实，词表缺 `Trending` / `New & Trending` | 触发器 `#packageOrder` 的当前值是夹在两个 `<svg>` 之间的裸文本节点；菜单项是 `button[role=menuitemradio].select__option` |
+| 下拉里的「最新最热」是不是本脚本改的 | **不是** | `git grep 最新最热`（src/test/dist）0 命中；`git log --all -S` 历史上从未出现；引擎只写文本节点与 `placeholder`/`aria-label`/`title`，全仓无节点增删；站点回写逻辑不改选项顺序。实为浏览器第三方翻译扩展对 `New & Trending` 的机翻 |
+
+补译：`TS_SORT_ZH`（6 项）+ 社区总览 `TS_COMMUNITIES_SORT_ZH`（4 项）；规则锚在 `#packageOrder` 与
+`[role="menuitemradio"][class*="select__option"]`，页型限定 `community` / `author` / `package`
+（依赖列表页同属 `package`；包详情页整页 `select__trigger` 计数为 0）。社区总览锚点是被翻译的 `aria-label`，写双态。
+术语表新增 `'New & Trending': '最新与热门趋势'`；`Trending` 沿用三站统一的「热门趋势」。
+
+### 2. 默认排序改为「最后更新」
+
+| 站点事实 | 证据 |
+|---|---|
+| 参数名是 `ordering`（`?order=` 无效） | `fs(t){ const s = t.get("ordering"); return s && Pe(s) ? s : V() }`；`?ordering=last-updated` → 200 且 SSR 触发器文本 `Last updated`；`?order=last-updated` 触发器仍是 `Trending` |
+| 站点默认排序就是 Trending | `function V(){ return Z() ? "trending" : "last-updated" }` + 页面环境 `VITE_ENABLE_TRENDING_SORT: "true"` |
+| 选中站点默认值时站点会删掉参数 | `g !== s.order && (s.order === undefined || s.order === V() ? t.delete("ordering") : t.set("ordering", s.order))` |
+
+实现（`src/community-order.js`）：
+
+- 无 `ordering` 且无手选 → 补 `ordering=last-updated`；显式参数（含空显式参数）一个字节都不动。
+- 真实点击菜单项记为手选（按社区 / 依赖页分键，sessionStorage + 6 小时 TTL），之后裸 URL 按手选恢复；
+  手选值等于站点默认值时也照样写进 URL，否则站点会删参数、默认值又顶上去。
+- 与分区默认值**合成一次导航**：`sectionTargetUrl()` 调 `orderFragmentFor()`（纯 URL + 存储判定，不依赖 DOM）。
+- 自己发起导航前必须有 `#packageOrder` 证据；没有控件的页面定论 `no-control`，不盲塞参数。
+- 防循环：补过之后站点若把参数删掉，sessionStorage 的 applied 标记命中同一路径就不再补。
+- 调试开关：`window.__MODS_ZH_ORDER_DEFAULT__`（`''` / `false` 关闭）、`__MODS_ZH_ORDER_WAIT_MS__`、`__MODS_ZH_ORDER_STORE__`。
+
+### 3. 校验结果
+
+| 项 | 结果 |
+|---|---|
+| `npm run verify` | exit=0，**262 项 0 失败**（术语表 8 / 最小 DOM 24 / jsdom 95 / mod.io 30 / 固定枚举 10 / 多游戏 8 / 默认分区 40 / **默认排序 8** / 手选偏好 15 / 净化 24） |
+| 新增 `test/community-order.test.mjs` | 8 项：默认补参只导航一次、作者页与依赖列表页、显式参数不动、与分区合成一次导航、真实手选恢复（英文与中文标签）、防循环、关闭开关/非目标路由/无控件 |
+| 反向验证（排序模块） | 从 `build.mjs` 的 PARTS 摘掉 `src/community-order.js` → 8 项全红；恢复 → 8 项全绿 |
+| 反向验证（排序汉化） | 把两条排序规则的 `dict` 置空 → `FAIL 排序触发器当前值 Trending 未翻译` 等；恢复 → 95 项全绿 |
+| 隔离开关 | 分区与偏好两份测试的夹具默认 `__MODS_ZH_ORDER_DEFAULT__ = ''`，避免排序片段混进它们的目标 URL 断言 |
+| `node --check` | `src/community-order.js`、`src/community-section.js`、`src/bootstrap.js`、`src/locals/{thunderstore,_glossary}.js`、`build.mjs`、四份测试文件全部通过 |
+| `git diff --check` | rc=0 |
+| 产物 | `dist/mods-zh.user.js` **453209 B**，SHA-256 `595c832f7336db5690c379f2dbbfe047bcb7b5b30e40d5bc43ba3453b850a598`，归一化（仅去 `@downloadURL`/`@updateURL`）`9d36c25afed3ece152e1ea587ff67bc78903d34c396401cf35be8eb45042395c`，`// @version 1.0.17` |
+
+### 4. 未验证（如实记录）
+
+- 手选识别按菜单项**文本**（英文或本脚本译文）反查枚举值；站点若改用图标或改文案，需要同步 `ORDER_OPTION_VALUES`。
+- 站点若关闭 `VITE_ENABLE_TRENDING_SORT`，`ordering=trending` 会被判非法并回落站点默认；本模块仍按手选记账，但站点侧会改写。
+- 排序等分区定论的上限 4 秒：超时后自己导航（可能两次整页加载），该路径只有测试覆盖（`wait: 0`），未做实机复现。
+- 依赖列表页的排序汉化只有 SSR 证据 + 规则页型覆盖，未做实机点击复测。

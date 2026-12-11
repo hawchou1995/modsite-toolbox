@@ -88,6 +88,8 @@ const CANONICAL = Object.freeze({
     'Alphabetical': '按名称排序',
     /* 与 Popular（热门）区分：Trending 是「按近期热度」，三站统一「热门趋势」 */
     'Trending': '热门趋势',
+    /* Thunderstore 排序里的组合项：New（最新）+ Trending（热门趋势），与上面两条同源 */
+    'New & Trending': '最新与热门趋势',
 
     /* ---- 会员与推广 ---- */
     'Go premium': '开通会员',

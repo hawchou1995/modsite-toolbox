@@ -20,6 +20,7 @@ const PARTS = [
     'src/engine.js',
     'src/community-prefs.js',
     'src/community-section.js',
+    'src/community-order.js',
     'src/cleanup.js',
     'src/bootstrap.js',
 ];

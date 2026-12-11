@@ -218,13 +218,21 @@ function sectionParseSearch(search) {
     return out;
 }
 
-/** 目标 URL：只追加 section=all，raw query（含分类/重复项/空值）与 hash 逐字保留 */
+/** 目标 URL：追加 section=all，raw query（含分类/重复项/空值）与 hash 逐字保留。
+ *  排序默认值（ordering=last-updated）由 community-order 提供片段：两个默认值合成**一次**导航，
+ *  避免「先补分区、再补排序」的两次整页加载。片段是纯 URL + 存储判定，不依赖 DOM。 */
 function sectionTargetUrl() {
     const raw = location.search || '';
     let search;
     if (!raw || raw === '?') search = '?' + SECTION_KEY + '=all';
     else search = raw + '&' + SECTION_KEY + '=all';
-    return location.pathname + search + (location.hash || '');
+    let extra = '';
+    try {
+        if (typeof orderFragmentFor === 'function') {
+            extra = orderFragmentFor(location.pathname, raw) || '';
+        }
+    } catch (e) { extra = ''; }
+    return location.pathname + search + extra + (location.hash || '');
 }
 
 /** 历史条目标识：React Router 每个历史条目都会写 state.key */

@@ -94,6 +94,9 @@ function boot(opts) {
         virtualConsole: vc,
     });
     if (o.store) dom.window.__MODS_ZH_PREFS_STORE__ = o.store;
+    /* 本文件只测手选偏好：排序默认值（community-order）关掉，避免它的片段混进目标 URL 断言。
+     * 排序与分区的合成导航由 test/community-order.test.mjs 覆盖。 */
+    if (!o.order) dom.window.__MODS_ZH_ORDER_DEFAULT__ = '';
     dom.window.eval(CODE);
     const env = { dom, w: dom.window, d: dom.window.document, nav };
     live.push(env);
