@@ -47,6 +47,15 @@ const State = {
     lastWritten: new WeakMap(),    // 文本节点 -> 本脚本最后写入的值（用于区分站点外写与自写）
     attrLastWritten: new WeakMap(), // 元素 -> { 属性名: 本脚本最后写入的值 }
     observer: null,
+    /* 开放 shadow root：站点的一体化组件（<mod-download-modal> 这类 web component）把按钮
+     * 文案画在自己的 shadow root 里，document 的 TreeWalker 看不到、document 级
+     * MutationObserver 也收不到。这里只登记**能读到**的 open root，每个 root 一条记录：
+     *   { ref: WeakRef<ShadowRoot>, obs: MutationObserver|null }
+     * 观察器与被观察的 root 互相强引用，所以裁剪必须**连观察器一起断开**——只清 WeakRef
+     * 会让 root 永远活着，弱引用也就永远裁不掉（v1.0.18 前的泄漏点，F1）。
+     * closed root 读不到，脚本也不去猜。 */
+    shadowRoots: [],
+    handleRecords: null,
     timer: 0,
     enabled: true,
     writing: false,
@@ -329,6 +338,26 @@ function lookupScoped(el, key, mayIgnore) {
     return null;
 }
 
+/* shadow 边界之上的宿主：el 若在开放 shadow root 里，ignore / SKIP_TAGS / contenteditable
+ * 的判定还必须沿 root.host 往上问一层 —— closest() 只在自己的树里找，穿不过边界。
+ * 这是「组件里能翻，但卡片/描述里的组件照样不翻」的唯一依据。 */
+function shadowHostIgnored(el) {
+    let node = el;
+    for (let guard = 0; node && guard < 32; guard++) {
+        let root = null;
+        try { root = node.getRootNode ? node.getRootNode() : null; } catch (e) { root = null; }
+        if (!root || root.nodeType !== 11 || !root.host) return false;
+        const host = root.host;
+        if (State.ignoreSelector && typeof host.closest === 'function') {
+            try { if (host.closest(State.ignoreSelector)) return true; } catch (e) { /* 非法选择器 */ }
+        }
+        if (host.isContentEditable) return true;
+        if (CONFIG.SKIP_TAGS.indexOf(host.tagName) !== -1) return true;
+        node = host;
+    }
+    return false;
+}
+
 function isIgnored(el) {
     if (!el) return true;
     if (State.ignoreSelector) {
@@ -338,6 +367,7 @@ function isIgnored(el) {
     }
     if (el.isContentEditable) return true;
     if (CONFIG.SKIP_TAGS.indexOf(el.tagName) !== -1) return true;
+    if (shadowHostIgnored(el)) return true;
     return false;
 }
 
@@ -558,6 +588,206 @@ function elementDescendants(root) {
         for (const el of root.querySelectorAll('*')) out.push(el);
     }
     return out;
+}
+
+/* ------------------------------------------------------------------ 开放 shadow DOM */
+
+/* root 之下（含 root 自己）所有**开放** shadow root。
+ * closed root 的 el.shadowRoot 是 null，读不到就不碰——脚本不改站点的封装语义。 */
+function shadowRootsUnder(root) {
+    const out = [];
+    if (!root) return out;
+    if (root.nodeType === 11 && root.host) out.push(root);
+    if (!root.querySelectorAll) return out;
+    let list = [];
+    try { list = root.querySelectorAll('*'); } catch (e) { list = []; }
+    for (const el of list) {
+        let sr = null;
+        try { sr = el.shadowRoot; } catch (e) { sr = null; }
+        if (sr) out.push(sr);
+    }
+    return out;
+}
+
+/* shadow root 的观察器与 document 级共用一个回调：节点在 shadow 树里，
+ * translateSubtree 只按节点自身判定，不需要知道树在哪。 */
+function observeShadowRoot(sr) {
+    if (!sr || !State.handleRecords) return null;
+    try {
+        const obs = new MutationObserver(State.handleRecords);
+        obs.observe(sr, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+            attributes: true,
+            attributeFilter: CONFIG.ATTRS,
+        });
+        return obs;
+    } catch (e) { return null; } /* 老引擎不支持 shadow root 观察：退化为下一批全量扫描 */
+}
+
+/* 同时观察的开放 root 上限。SPA 里组件会反复挂载/卸载，登记表必须有界：
+ * 超过上限时先淘汰**宿主已脱离文档**的记录，再从最旧的开始断开。 */
+const SHADOW_ROOT_LIMIT = 24;
+
+/* 一条登记是否还值得留着：root 没被回收，且它的宿主仍在文档里。
+ * `host.isConnected` 是父会话复核补的一层——只靠 WeakRef 的话，组件被摘掉后
+ * 观察器仍挂在它身上，直到 GC 才可能释放；文档里已经不显示的 root 没有继续翻译的意义。 */
+function shadowRecordRoot(rec) {
+    const sr = rec.ref.deref();
+    if (!sr) return null;
+    const host = sr.host;
+    if (host && host.isConnected === false) return null;   // 宿主已卸载：断开观察器并丢弃
+    return sr;
+}
+
+/* 裁剪登记表：**失效的 root 连观察器一起断开**再丢记录。
+ * 这是 F1 的修正点——观察器强引用被观察的 root，只过滤 WeakRef 的话 root 会被观察器钉住，
+ * 永远不回收，观察器数组也就只增不减。 */
+function pruneShadowRoots() {
+    if (!State.shadowRoots.length) return;
+    const alive = [];
+    for (const rec of State.shadowRoots) {
+        if (shadowRecordRoot(rec)) { alive.push(rec); continue; }
+        if (rec.obs) { try { rec.obs.disconnect(); } catch (e) { /* 已断开 */ } }
+        rec.obs = null;
+    }
+    while (alive.length > SHADOW_ROOT_LIMIT) {
+        const rec = alive.shift();
+        if (rec.obs) { try { rec.obs.disconnect(); } catch (e) { /* 已断开 */ } }
+        rec.obs = null;
+    }
+    State.shadowRoots = alive;
+}
+
+/* 登记 + 扫描一个 shadow root。同一 root 只登记一次（按 WeakRef 去重）。 */
+function trackShadowRoot(sr) {
+    if (!sr) return;
+    pruneShadowRoots();
+    for (const rec of State.shadowRoots) if (rec.ref.deref() === sr) return;
+    State.shadowRoots.push({ ref: new WeakRef(sr), obs: observeShadowRoot(sr) });
+    if (State.shadowRoots.length > SHADOW_ROOT_LIMIT) pruneShadowRoots();
+}
+
+function scanShadowRoot(sr) {
+    if (!sr || !sr.ownerDocument) return;
+    const walker = sr.ownerDocument.createTreeWalker(sr, 4 /* SHOW_TEXT */, null);
+    let node = walker.nextNode();
+    while (node) {
+        translateTextNode(node);
+        node = walker.nextNode();
+    }
+    const sel = CONFIG.ATTRS.map(a => '[' + a + ']').join(',');
+    let els = [];
+    try { els = sr.querySelectorAll(sel); } catch (e) { els = []; }
+    for (const el of els) translateAttributes(el);
+    translateSplitNavAction(sr);
+}
+
+/* 站点导航里「大写动词 + <strong> 名词」被拆成两个文本节点的动作标签：
+ *   <a href="…"><div class="section-content"><i class="material-icons">cloud_upload</i>
+ *     <span>UPLOAD A <strong>MOD</strong></span></div></a>
+ * 逐节点翻译只能看到 "UPLOAD A"，整串永远拼不出来。判定全部按**结构**做，不按文本泛扫
+ * （F2：上轮版本直接扫全站 span，作者正文里偶发的同形句子会被改）：
+ *   ① span 唯一子元素是 <strong>，动词节点归一化后是全大写 UPLOAD A / UPLOAD AN / ADD A，
+ *      strong 文本是 MOD / IMAGE / VIDEO 三者之一；
+ *   ② span 必须落在 <a href> 里，且该链接的可见文案（剔除图标字形文本后）就等于这句动作标签；
+ *   ③ 链接还必须落在已经取证的范围内：站方页头/导航地标、带 .section-content 的组件宿主、
+ *      或已确认的上传/视频动作落点。
+ * 中文语序直接黏合：「上传模组」而不是「上传 模组」。 */
+const SPLIT_ACTION_VERBS = { 'UPLOAD A': '上传', 'UPLOAD AN': '上传', 'ADD A': '添加' };
+const SPLIT_ACTION_NOUNS = { 'MOD': '模组', 'IMAGE': '图片', 'VIDEO': '视频' };
+
+/* 锚点的可见文案（**去掉图标字形的连字文本**）：真实结构里
+ *   <a href="…"><i class="material-icons">cloud_upload</i><span>UPLOAD A <strong>MOD</strong></span></a>
+ * 的 textContent 是 "cloud_uploadUPLOAD A MOD"，与 span 的文本永远不相等，
+ * 因此按「文本节点逐个收集、跳过图标元素」比对。 */
+function anchorLabelText(anchor) {
+    let out = '';
+    let walker = null;
+    try { walker = anchor.ownerDocument.createTreeWalker(anchor, 4 /* SHOW_TEXT */, null); } catch (e) { return ''; }
+    let n = walker.nextNode();
+    while (n) {
+        const parent = n.parentElement;
+        let icon = null;
+        try { icon = parent && parent.closest('i, [class*="material-icons"], [class*="material-symbols"]'); } catch (e) { icon = null; }
+        if (!icon) out += n.nodeValue || '';
+        n = walker.nextNode();
+    }
+    return normalize(out);
+}
+
+/* 已确认的动作落点（站方固定目标，不靠文案）：站方页头的上传入口、模组视频添加 */
+const SPLIT_ACTION_HREF = /^(?:https?:\/\/next\.nexusmods\.com(?:[/:?#]|$))|\/upload(?:\/|$|[?#])|\/videos\/add(?:\/|$|[?#])/i;
+
+function splitActionAnchor(span) {
+    let anchor = null;
+    try { anchor = span.closest('a[href]'); } catch (e) { anchor = null; }
+    if (!anchor) return null;
+    /* 范围：只认三处已取证的容器——站方页头/导航地标、带 .section-content 的组件宿主、
+     * 已确认的上传/视频动作落点。别处的 span 即便长成同一形状也不进这条通道。 */
+    let inScope = false;
+    try { inScope = !!anchor.closest('nav, header, [role="navigation"], [role="banner"], [data-nav-group]'); } catch (e) { inScope = false; }
+    if (!inScope) { try { inScope = !!anchor.querySelector('.section-content'); } catch (e) { inScope = false; } }
+    if (!inScope) inScope = SPLIT_ACTION_HREF.test(anchor.getAttribute('href') || '');
+    if (!inScope) return null;
+    /* 链接里不能再夹别的话：比对的是「剔除图标字形后的可见文案」，不是 raw textContent
+     * （图标连字 cloud_upload 本身就在 textContent 里，等 raw 相等永远不会命中）。 */
+    if (anchorLabelText(anchor) !== normalize(span.textContent || '')) return null;
+    return anchor;
+}
+
+function writeSplitActionNode(node, value) {
+    const raw = node.nodeValue || '';
+    if (raw === value) return false;
+    if (!State.originals.has(node)) State.originals.set(node, raw);
+    State.writing = true;
+    node.nodeValue = value;
+    State.writing = false;
+    State.lastWritten.set(node, value);
+    State.stats.nodes++;
+    return true;
+}
+
+function translateSplitNavAction(root) {
+    if (!root || !root.querySelectorAll) return;
+    let spans = [];
+    try { spans = root.querySelectorAll('span'); } catch (e) { return; }
+    let allowSel = '';
+    try { allowSel = scopedAllowSelector(); } catch (e) { allowSel = ''; }
+    for (const span of spans) {
+        if (span.children.length !== 1) continue;
+        const strong = span.children[0];
+        if (!strong || strong.tagName !== 'STRONG') continue;
+        const nounKey = normalize(strong.textContent || '');
+        const noun = SPLIT_ACTION_NOUNS[nounKey];
+        if (!noun) continue;
+        let verbNode = null;
+        for (const child of span.childNodes) {
+            if (child.nodeType === 3 && normalize(child.nodeValue || '')) { verbNode = child; break; }
+        }
+        if (!verbNode) continue;
+        const verb = SPLIT_ACTION_VERBS[normalize(verbNode.nodeValue || '')];
+        if (!verb) continue;
+        if (!splitActionAnchor(span)) continue;
+        /* 硬 UGC 永远优先：作者正文里的同形结构一律不动 */
+        if (siteHardUgcHit(span) || siteHardUgcHit(strong)) continue;
+        /* 站点把动作链接整族放进 ignore（Nexus 的 a[href*="/videos/"]）时，
+         * 只有被某条 scoped 规则 allow 精确点名才翻——与引擎其余通道同一口径。 */
+        if (isIgnored(span)) {
+            let allowed = false;
+            if (allowSel) { try { allowed = !!span.closest(allowSel); } catch (e) { allowed = false; } }
+            if (!allowed) continue;
+        }
+        const rawVerb = verbNode.nodeValue || '';
+        const lead = rawVerb.match(/^\s*/)[0];
+        writeSplitActionNode(verbNode, lead + verb);
+        const nounNode = strong.firstChild;
+        if (nounNode && nounNode.nodeType === 3 && normalize(nounNode.nodeValue || '') === nounKey) {
+            const rawNoun = nounNode.nodeValue || '';
+            writeSplitActionNode(nounNode, noun + rawNoun.match(/\s*$/)[0]);
+        }
+    }
 }
 
 function translateSplitResultCounter(root) {
@@ -814,6 +1044,16 @@ function scanRoot(root) {
     translateSplitPackageListingSummary(root);
     translateSplitOtherModsCounter(root);
     translateSplitCopyrightFootnote(root);
+    translateSplitNavAction(root);
+
+    /* 开放 shadow root：组件自己的树 document 看不到，这里单独走一遍。
+     * 先按 host.isConnected 回收已卸载宿主（否则摘掉的组件永远留在登记表里），
+     * 再登记/扫描；一次只走一遍，不给通用引擎加第二条扫描路径。 */
+    pruneShadowRoots();
+    for (const sr of shadowRootsUnder(root)) {
+        trackShadowRoot(sr);
+        scanShadowRoot(sr);
+    }
 
     if (root.querySelectorAll) {
         const sel = CONFIG.ATTRS.map(a => '[' + a + ']').join(',');
@@ -852,6 +1092,12 @@ function schedule() {
         State.timer = 0;
         if (!State.enabled) return;
         scanRoot(document.body);
+        /* 已知的开放 shadow root 也补一遍：组件在 body 扫描之后才挂树时，
+         * document 级观察器只看得到宿主元素，看不到它内部的改动。 */
+        if (State.shadowRoots.length) {
+            pruneShadowRoots();
+            for (const rec of State.shadowRoots) scanShadowRoot(rec.ref.deref());
+        }
     }, CONFIG.DEBOUNCE);
 }
 
@@ -911,7 +1157,9 @@ function translateContext(el) {
 
 function startObserver() {
     if (State.observer) return;
-    State.observer = new MutationObserver((records) => {
+    /* 回调抽成具名函数：document 级与各开放 shadow root 共用同一套处理逻辑。
+     * shadow 里的节点带着自己的树，translateSubtree 只看节点本身，不需要知道来源。 */
+    State.handleRecords = (records) => {
         if (!State.enabled) return;
         const nodes = [];
         const attrs = [];
@@ -947,7 +1195,8 @@ function startObserver() {
         }
         /* Very large batches (whole-tree swaps) get one debounced full pass as a safety net. */
         if (nodes.length > 240) schedule();
-    });
+    };
+    State.observer = new MutationObserver(State.handleRecords);
     try {
         // document level: at document-start body does not exist yet, but html/head/body insertions are seen
         State.observer.observe(document, {
@@ -976,16 +1225,25 @@ function startObserver() {
 
 function stopObserver() {
     if (State.observer) { State.observer.disconnect(); State.observer = null; }
+    /* shadow 观察器逐条断开：登记表与观察器必须一起清，否则 root 被观察器钉住不回收 */
+    for (const rec of State.shadowRoots) {
+        if (!rec.obs) continue;
+        try { rec.obs.disconnect(); } catch (e) { /* 已断开 */ }
+        rec.obs = null;
+    }
+    State.shadowRoots.length = 0;
     if (State.timer) { clearTimeout(State.timer); State.timer = 0; }
 }
 
 /* ------------------------------------------------------------------ 开关 */
 
-function restoreAll() {
-    // 文本节点：只回写"本脚本最后写入、且之后没被站点改写"的节点。
-    // 当前值与 lastWritten 不一致 ⇒ 站点（含关闭期间）已经改写，以站点当前值为准，
-    // 把原文更新为它并跳过回写，避免关闭操作复活过期内容。
-    const walker = document.createTreeWalker(document.body, 4, null);
+/* 还原一棵树（document.body 或某个开放 shadow root）。
+ * 文本节点：只回写「本脚本最后写入、且之后没被站点改写」的节点。
+ * 当前值与 lastWritten 不一致 ⇒ 站点（含关闭期间）已经改写，以站点当前值为准，
+ * 把原文更新为它并跳过回写，避免关闭操作复活过期内容。 */
+function restoreTree(root) {
+    if (!root || !root.ownerDocument) return;
+    const walker = root.ownerDocument.createTreeWalker(root, 4, null);
     let n = walker.nextNode();
     while (n) {
         const written = State.lastWritten.get(n);
@@ -1002,8 +1260,9 @@ function restoreAll() {
     }
     // 属性：逐元素逐属性还原，placeholder / aria-label / title 各自独立。
     // 只处理本脚本写过的属性；站点在关闭期间移除的不要复活，改写的以当前值为准。
+    if (!root.querySelectorAll) return;
     const attrSelector = CONFIG.ATTRS.map(a => '[' + a + ']').join(',');
-    for (const el of document.querySelectorAll(attrSelector)) {
+    for (const el of root.querySelectorAll(attrSelector)) {
         const record = State.attrOriginals.get(el);
         const written = State.attrLastWritten.get(el);
         if (!record || !written) continue;
@@ -1017,14 +1276,36 @@ function restoreAll() {
     }
 }
 
+function restoreAll() {
+    restoreTree(document.body);
+    /* 开放 shadow root 里的写入同样要逐字还原（<mod-download-modal> 的按钮文案等）。
+     * 两路取并集：登记表（含上限淘汰后仍挂着的那些由 DOM 现况补回来）——淘汰只是不再观察，
+     * 不代表它从文档上消失了；只在文档上的 root 必须照样还原，否则关开关会留下中文残影。 */
+    pruneShadowRoots();
+    const done = new Set();
+    const roots = [];
+    for (const rec of State.shadowRoots) {
+        const sr = rec.ref.deref();
+        if (sr && !done.has(sr)) { done.add(sr); roots.push(sr); }
+    }
+    let live = [];
+    try { live = shadowRootsUnder(document.body); } catch (e) { live = []; }
+    for (const sr of live) {
+        if (sr && !done.has(sr)) { done.add(sr); roots.push(sr); }
+    }
+    for (const sr of roots) restoreTree(sr);
+}
+
 function setEnabled(on) {
     State.enabled = !!on;
     if (State.enabled) {
         scanRoot(document.body);
         startObserver();
     } else {
-        stopObserver();
+        /* 先还原再停观察器：shadow root 的登记表在 stopObserver 里清空，
+         * 反过来会让组件里的译文（Manual 等）关不掉。 */
         restoreAll();
+        stopObserver();
     }
     return State.enabled;
 }
@@ -1084,6 +1365,14 @@ const API = {
     get page() { return State.page; },
     get stats() { return { nodes: State.stats.nodes, attrs: State.stats.attrs }; },
     get enabled() { return State.enabled; },
+    /* 调试出口：开放 shadow root 的登记数与实际挂着观察器的条数。
+     * 两者都应有界（≤ SHADOW_ROOT_LIMIT），组件反复挂载后不再增长。 */
+    get shadow() {
+        return {
+            roots: State.shadowRoots.length,
+            observers: State.shadowRoots.filter(rec => rec.obs).length,
+        };
+    },
     entries() { return State.dict.size; },
     setEnabled,
     rescan: () => scanRoot(document.body),

@@ -20,6 +20,28 @@
  * 只取 role 与这三个稳定类，**不取 z-index 与主题色类**，换主题/层级时不至于失配。 */
 const MODIO_CHAT_DRAWER = 'div[role="menu"].tw-fixed.tw-bg-dark-3.mod-util-scrollbar';
 
+/* ---- 排序枚举（站方受控词表，v1.0.18）----
+ * 实机 2026-12-11（bsk，/g 与 /g/cyberpunk-2077/m）：
+ *   · 排序控件**不是原生 select**：`<button aria-label="Sort by Trending">Trending</button>` 打开一个
+ *     `div[role="dialog"][aria-modal="true"][aria-labelledby]` 菜单，标题 `<h2>Sort by</h2>`、
+ *     一个 `Close` 按钮、选项行 `<li><button class="tw-flex tw-items-center tw-justify-between
+ *     tw-w-full tw-px-6 tw-py-3">Trending</button></li>`（Trending / Recently added / Last updated /
+ *     Most popular / Most subscribers / Highest rated / Total mods / Alphabetical，全英文）。
+ *     点 "Most popular" 后 URL 变 `?_sort=-downloads_total`，触发器文案同步变 Most popular。
+ *   · 上线时间/我的库/平台是原生 `<select>`（label 已由本脚本的 select option 规则中文化，
+ *     `value` 仍是 Today / Last week …，选中后 URL 变 `?timespan=Today`）。
+ * 两套控件共用这一份译法，同一选项在任何控件里写法一致。 */
+const MODIO_SORT_ZH = Object.freeze({
+    'Trending': '热门趋势',
+    'Recently added': '最近添加',
+    'Last updated': '最后更新',
+    'Most popular': '最受欢迎',
+    'Most subscribers': '订阅最多',
+    'Highest rated': '评分最高',
+    'Total mods': '模组总数',
+    'Alphabetical': '按名称排序',
+});
+
 /* ---- 相对时间缩写与复合形态（v1.0.16）----
  * 实页取证见 docs/evidence/modio-v116-probe.md §5（headless Playwright 真实 DOM）：
  *   容器 div.tw-relative.tw-w-fit.tw-inline-block，实取值 27m ago / 1h ago / 2h ago /
@@ -142,6 +164,10 @@ SITES.push({
             'Add': '添加',
             'Log in': '登录',
             'Log In': '登录',
+            /* 游戏页工具栏的「Link account」（真实 DOM 2026-12-11，/g/cyberpunk-2077/m）：
+             *   <button class="… mod-btn-secondary …"><div…><span>Link account</span></div></button>
+             * 站点自己的中文界面没有本地化这条按钮；它落在筛选工具栏，不在卡片/UGC 区。 */
+            'Link account': '关联账户',
             'Manage your settings': '管理你的设置',
             'Essential Only': '仅必要项',
             'Allow All': '全部允许',
@@ -457,15 +483,44 @@ SITES.push({
                 'Last month': '最近一月',
                 'Last 3 months': '最近三个月',
                 'Last year': '最近一年',
-                'Trending': '热门趋势',
-                'Recently added': '最近添加',
-                'Last updated': '最后更新',
-                'Most popular': '最受欢迎',
-                'Most subscribers': '订阅最多',
-                'Highest rated': '评分最高',
-                'Total mods': '模组总数',
-                'Alphabetical': '按名称排序',
+                /* 排序枚举与自定义排序菜单共用同一份译法（v1.0.18，见文件头 MODIO_SORT_ZH） */
+                ...MODIO_SORT_ZH,
             },
+        },
+        {
+            /* ---- v1.0.18：自定义排序菜单的选项行（实机 2026-12-11，/g 与 /g/cyberpunk-2077/m）----
+             *   <div role="dialog" aria-modal="true" aria-labelledby="input114">
+             *     <li><button class="tw-flex tw-items-center tw-justify-between tw-w-full tw-px-6 tw-py-3">
+             *       Trending</button></li> …
+             * 只认这一层行按钮（选择器含完整类名串），标题/关闭按钮在下一个带 include 的规则里。
+             * 打开是纯客户端状态切换，没有 URL 之外的副作用；词表与原生 select 同源。 */
+            pages: ['games', 'game', 'mods', 'collection'],
+            selector: 'div[role="dialog"] button.tw-flex.tw-items-center.tw-justify-between.tw-w-full.tw-px-6.tw-py-3',
+            dict: MODIO_SORT_ZH,
+        },
+        {
+            /* ---- 同一菜单的标题与关闭按钮 ----
+             * 用 include 锚点（菜单里必须有归一化文本为 "Sort by" 的标题）定域，别的 dialog 不进来；
+             * 标题是 h2（站点 ignore 里有 h1-h3），因此 allow 只放行这一层 h2 与按钮。 */
+            pages: ['games', 'game', 'mods', 'collection'],
+            selector: 'div[role="dialog"]',
+            include: 'Sort by',
+            allow: 'div[role="dialog"] h2, div[role="dialog"] button',
+            dict: {
+                'Sort by': '排序依据',
+                'Close': '关闭',
+            },
+        },
+        {
+            /* ---- 排序触发器：可见的当前值 + 读屏标签 ----
+             *   <button aria-label="Sort by Recently added">Recently added</button>
+             * 可见文本按 MODIO_SORT_ZH 翻；aria-label 用函数模式只换尾部，未知取值原样保留。 */
+            pages: ['games', 'game', 'mods', 'collection'],
+            selector: 'button[aria-label^="Sort by" i]',
+            dict: MODIO_SORT_ZH,
+            patterns: [
+                [/^Sort by (.+)$/, (all, tail) => '排序依据：' + (MODIO_SORT_ZH[tail] || tail)],
+            ],
         },
         /* ============== v1.0.15 实机补采（https://mod.io/g/drg/m，独立干净 Chromium） ==============
          * 下面这一组规则全部来自实页 DOM（结构见 docs/evidence/modio-2026-12.md §10）：
@@ -518,6 +573,14 @@ SITES.push({
                 /* v1.0.16：实页第四组标题 Required（组序 Game Version / Approval Category / Type / Required，
                  * 见 docs/evidence/modio-v116-probe.md §1）。 */
                 'Required': '必需',
+                /* v1.0.18：游戏页的分类树（真实 DOM 2026-12-11，/g/cyberpunk-2077/m）用同一套
+                 * 折叠组外壳，组标题是游戏自己的顶级分类：Gameplay / Characters / Weapons /
+                 * Vehicles / Other。组名属站方受控分类词表，与下方 Type 枚举同译。 */
+                'Gameplay': '玩法',
+                'Characters': '角色',
+                'Weapons': '武器',
+                'Vehicles': '载具',
+                'Other': '其它',
             },
         },
         {
@@ -557,6 +620,61 @@ SITES.push({
                 /* v1.0.16：Type 组实页新增两项（计数同样是独立 span，见上一条注释） */
                 'Auto-Verified': '自动验证',
                 'Animation': '动画',
+                /* v1.0.18：游戏页分类树的**分类项**（真实 DOM 2026-12-11，/g/cyberpunk-2077/m）。
+                 * 结构与筛选面板同款：label.mod-button-transition > input + span（勾选框）+ span（名称）
+                 * + span.tw-ml-auto（计数，纯数字不参与）。名称是站方受控分类，不是社区自由标签；
+                 * 站点自己在中文界面下用的就是下面这套写法（取同一批词，保证两种语言下一致）。
+                 * 未收录的分类名保持原文——词表只收有实测证据的词。 */
+                'Combat': '战斗',
+                'Quickhacking': '快速破解',
+                'Cyberware': '义体',
+                'Mods and Attachments': '模组和插件',
+                'Other Gameplay': '其它玩法',
+                'Visual Effects and Graphics': '视觉效果和图形',
+                'Models and Textures': '模型和纹理',
+                'Lighting and Weather': '光照和天气',
+                'Character Customization': '人物自定义',
+                'Hair': '发型',
+                'Clothes': '服装',
+                'Faces': '面部',
+                'Cosmetic Cyberware': '外观义体',
+                'Eyes': '眼睛',
+                'Other Customization': '其它自定义',
+                'Handguns': '手枪',
+                'Two-Handed': '双手枪械',
+                'Melee': '近战',
+                'Other Weapons': '其它武器',
+                'Cars': '车辆',
+                'Bikes': '摩托车',
+                'New Content': '新内容',
+                'Cheats': '作弊',
+                'UI Panels': 'UI 面板',
+                'Immersion': '沉浸',
+                'Apartments and Locations': '公寓和位置',
+                'Photo Mode': '照片模式',
+                'Available on Console': '主机可用',
+                'Requires Phantom Liberty': '需要《往日之影》',
+                'Languages': '语言',
+                /* v1.0.18：同一棵分类树里其余实测项（站方中文界面原样，2026-12-11 抓取，
+                 * 依次为 Animations / Sound / Cyberpunk: Edgerunners / Show mature content
+                 * 与人物分类）。人物分类是**站方分类键**，不是作者内容；同名的模组标题落在
+                 * a[href*="/m/"] 与 h2/h3 的 UGC 保护里，本规则只认筛选面板 label 这一层。 */
+                'Animations': '动画',
+                'Sound': '声音',
+                'Cyberpunk: Edgerunners': '《赛博朋克：边缘行者》',
+                'Show mature content': '显示成人内容',
+                'Other Characters': '其他人物',
+                'Songbird': '百灵鸟',
+                'Johnny Silverhand': '强尼·银手',
+                'Judy Alvarez': '朱迪·阿尔瓦雷兹',
+                'Panam Palmer': '帕南·帕尔默',
+                'River Ward': '瑞弗·沃德',
+                'Kerry Eurodyne': '克里·欧罗迪恩',
+                'Goro Takemura': '竹村五郎',
+                'Rogue Amendiares': '罗格·阿曼迪亚斯',
+                'Jackie Welles': '杰克·威尔斯',
+                'Viktor Vektor': '维克多·维克托',
+                'Evelyn Parker': '艾芙琳·帕克',
             },
         },
         {

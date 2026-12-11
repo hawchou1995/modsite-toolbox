@@ -853,6 +853,344 @@ await test('Nexus 两张营销卡：汉化开启后（CTA/联盟标志已是中�
     dom.window.close();
 });
 
+function bootLate(html, url) {
+    const dom = boot(html, url, { deferEval: true });
+    const win = dom.window;
+    win.GM_getValue = (k, v) => v;
+    win.GM_setValue = () => { };
+    win.GM_registerMenuCommand = () => 1;
+    win.GM_unregisterMenuCommand = () => { };
+    return dom;
+}
+
+/* 站方弹窗夹具：modal 外壳（role=dialog + aria-modal + 类名）+ 遮罩 + body 滚动锁。
+ * 关闭控件与「站方自己的关闭流程」由各用例自己接，用来证明**遮罩与锁是被站方流程解掉的**，
+ * 而不是被本脚本全局改写 overflow。 */
+function nxAdblockPage(opts) {
+    const o = opts || {};
+    const heading = o.heading || '<h2>Disable your Adblocker and double your download speed</h2>';
+    const close = o.close === undefined
+        ? '<button aria-label="Close" class="nx-modal__close" id="ab-x" type="button">x</button>'
+        : o.close;
+    const shell = o.noShell ? '' :
+        '<div class="nx-modal adblock-modal" role="dialog" aria-modal="true" id="ab-shell">' +
+        '<div class="nx-modal__body">' + heading +
+        '<p>Ads let us keep the servers running.</p>' +
+        '<a class="nxm-button" id="allow-ads" href="https://users.nexusmods.com/account/billing/premium">Allow ads</a>' +
+        close + '</div></div>';
+    return '<!DOCTYPE html><html><head></head><body style="overflow:hidden">' +
+        '<header aria-label="Header"><a id="focus-target" href="/helldivers2/mods">Mods</a></header>' +
+        '<div class="nx-modal-backdrop" id="ab-backdrop"></div>' +
+        shell + (o.extra || '') +
+        '<div class="normal-modal" role="dialog" id="normal-shell">' +
+        '<h2>Confirm download</h2><button aria-label="Close" id="normal-x">x</button></div>' +
+        '</body></html>';
+}
+
+/* 站方原生关闭：移除外壳与遮罩、解除它自己加的滚动锁 */
+function wireNativeClose(d, counter) {
+    const x = d.getElementById('ab-x');
+    if (!x) return;
+    x.addEventListener('click', () => {
+        counter.n++;
+        const shell = x.closest('.nx-modal');
+        if (shell) shell.remove();
+        const backdrop = d.getElementById('ab-backdrop');
+        if (backdrop) backdrop.remove();
+        d.body.style.overflow = '';
+    });
+}
+
+await test('反拦截弹窗：原生关闭解掉站方遮罩与滚动锁；Allow ads 与并存的普通 modal 都不碰', async () => {
+    const dom = bootLate(nxAdblockPage({}), 'https://www.nexusmods.com/helldivers2/mods/18959?tab=files');
+    const win = dom.window;
+    const d = win.document;
+    const counter = { n: 0 };
+    let allowClicks = 0;
+    let normalClicks = 0;
+    wireNativeClose(d, counter);
+    d.getElementById('allow-ads').addEventListener('click', () => { allowClicks++; });
+    d.getElementById('normal-x').addEventListener('click', () => { normalClicks++; });
+    d.getElementById('focus-target').focus();
+    win.eval(CODE);
+    await wait(80);
+    assert.strictEqual(counter.n, 1, '应点击弹窗自己的关闭控件，实际 ' + counter.n);
+    assert.strictEqual(allowClicks, 0, '不得点击 Allow ads');
+    assert.strictEqual(normalClicks, 0, '不得触碰并存的普通 modal');
+    assert.ok(!d.getElementById('ab-backdrop'), '站方关闭流程应移除遮罩');
+    assert.strictEqual(d.body.style.overflow, '', '站方关闭流程应解除滚动锁');
+    assert.strictEqual(d.activeElement, d.getElementById('focus-target'), '焦点应还原到弹窗之外的元素');
+    dom.window.close();
+});
+
+await test('反拦截弹窗：作者正文/描述里的同形标题与正文子串都不进候选（不点、不改锁、不标记）', async () => {
+    const extra = '<div class="mod-description" id="ugc">' +
+        '<div class="modal-ugc" role="dialog"><h2>Disable your Adblocker and double your download speed</h2>' +
+        '<button aria-label="Close" id="ugc-x">x</button></div>' +
+        '<p>Disable your Adblocker and double your download speed</p></div>';
+    const dom = bootLate(nxAdblockPage({ noShell: true, extra }),
+        'https://www.nexusmods.com/helldivers2/mods/18959?tab=files');
+    const win = dom.window;
+    const d = win.document;
+    let ugcClicks = 0;
+    d.getElementById('ugc-x').addEventListener('click', () => { ugcClicks++; });
+    win.eval(CODE);
+    await wait(80);
+    assert.strictEqual(ugcClicks, 0, '作者正文里的同形弹窗不得被点');
+    assert.strictEqual(d.body.style.overflow, 'hidden', '没有可证外壳时不得改动页面滚动锁');
+    assert.ok(d.querySelector('#ugc .modal-ugc'), '描述里的同形结构不得被隐藏');
+    assert.strictEqual(d.querySelector('#ugc .modal-ugc').getAttribute('data-modszh-cleanup'), null,
+        '不得给正文结构打净化标记');
+    dom.window.close();
+});
+
+await test('反拦截弹窗：标题只是正文子串（不完整）时不命中', async () => {
+    const dom = bootLate(nxAdblockPage({ heading: '<h2>Disable your Adblocker</h2>' }),
+        'https://www.nexusmods.com/helldivers2/mods/18959?tab=files');
+    const win = dom.window;
+    const d = win.document;
+    const counter = { n: 0 };
+    wireNativeClose(d, counter);
+    win.eval(CODE);
+    await wait(80);
+    assert.strictEqual(counter.n, 0, '标题不完整时不得点击任何控件');
+    assert.strictEqual(d.body.style.overflow, 'hidden', '标题不完整时不得改动滚动锁');
+    assert.ok(d.getElementById('ab-shell'), '标题不完整时不得移除弹窗');
+    dom.window.close();
+});
+
+await test('反拦截弹窗：找不到唯一关闭控件（只有一个 Allow ads）时整条路径放弃', async () => {
+    const dom = bootLate(nxAdblockPage({ close: '' }),
+        'https://www.nexusmods.com/helldivers2/mods/18959?tab=files');
+    const win = dom.window;
+    const d = win.document;
+    let allowClicks = 0;
+    d.getElementById('allow-ads').addEventListener('click', () => { allowClicks++; });
+    win.eval(CODE);
+    await wait(80);
+    assert.strictEqual(allowClicks, 0, '没有关闭控件时不得退化成点 Allow ads');
+    assert.strictEqual(d.body.style.overflow, 'hidden', '没有关闭控件时不得改动滚动锁');
+    assert.ok(d.getElementById('ab-shell'), '没有关闭控件时不得移除或隐藏弹窗');
+    assert.strictEqual(d.getElementById('ab-shell').getAttribute('data-modszh-cleanup'), null,
+        '没有关闭控件时不得打净化标记（标记也挡不住遮罩）');
+    dom.window.close();
+});
+
+await test('反拦截弹窗：两个同标题外壳（歧义）时不猜，一个都不点', async () => {
+    const second = '<div class="modal adblock-copy" role="dialog" aria-modal="true" id="ab-shell2">' +
+        '<h2>Disable your Adblocker and double your download speed</h2>' +
+        '<button aria-label="Close" id="ab-x2">x</button></div>';
+    const dom = bootLate(nxAdblockPage({ extra: second }),
+        'https://www.nexusmods.com/helldivers2/mods/18959?tab=files');
+    const win = dom.window;
+    const d = win.document;
+    let clicks = 0;
+    d.getElementById('ab-x').addEventListener('click', () => { clicks++; });
+    d.getElementById('ab-x2').addEventListener('click', () => { clicks++; });
+    win.eval(CODE);
+    await wait(80);
+    assert.strictEqual(clicks, 0, '出现两个同标题外壳时不得猜一个去点');
+    assert.strictEqual(d.body.style.overflow, 'hidden', '歧义时不得改动滚动锁');
+    dom.window.close();
+});
+
+await test('反拦截弹窗：标题被拆成多行/多节点仍按全文相等命中；重新挂出的新弹窗会再关一次', async () => {
+    const split = '<h2><span>Disable your Adblocker</span>\n<span>and double your download speed</span></h2>';
+    const dom = bootLate(nxAdblockPage({ heading: split }),
+        'https://www.nexusmods.com/helldivers2/mods/18959?tab=files');
+    const win = dom.window;
+    const d = win.document;
+    const counter = { n: 0 };
+    wireNativeClose(d, counter);
+    win.eval(CODE);
+    await wait(80);
+    assert.strictEqual(counter.n, 1, '拆行标题应命中并关闭，实际 ' + counter.n);
+    /* 站方再次挂出同一条弹窗：新节点，应再关一次 */
+    const again = d.createElement('div');
+    again.className = 'nx-modal adblock-modal';
+    again.setAttribute('role', 'dialog');
+    again.setAttribute('aria-modal', 'true');
+    again.innerHTML = '<h2>Disable your Adblocker and double your download speed</h2>' +
+        '<button aria-label="Close" id="ab-x-again">x</button>';
+    d.body.appendChild(again);
+    again.querySelector('#ab-x-again').addEventListener('click', () => { counter.n++; again.remove(); });
+    await wait(120);
+    assert.strictEqual(counter.n, 2, '重复挂出的新弹窗应再关一次，实际 ' + counter.n);
+    dom.window.close();
+});
+
+await test('反拦截弹窗：同一外壳后长出关闭按钮时，下一批 DOM 变化仍会关掉它（缺按钮不记账）', async () => {
+    const dom = bootLate(nxAdblockPage({ close: '' }),
+        'https://www.nexusmods.com/helldivers2/mods/18959?tab=files');
+    const win = dom.window;
+    const d = win.document;
+    win.eval(CODE);
+    await wait(90);
+    const shell = d.getElementById('ab-shell');
+    assert.ok(shell, '没有关闭控件时不得移除弹窗');
+    /* 站点随后把关闭按钮插进来（真实站点的常见顺序：先渲染标题，再挂控件） */
+    let clicks = 0;
+    const late = d.createElement('button');
+    late.setAttribute('aria-label', 'Close');
+    late.addEventListener('click', () => { clicks++; shell.remove(); });
+    shell.appendChild(late);
+    await wait(140);
+    assert.strictEqual(clicks, 1, '后插入的关闭按钮应被下一批变化捕到并点击，实际 ' + clicks);
+    assert.strictEqual(d.body.style.overflow, 'hidden',
+        '本模块不得自行改滚动锁（夹具没有站方解锁流程）');
+    dom.window.close();
+});
+
+await test('反拦截弹窗：关闭控件被 display:none 隐藏时不点，显示出来后下一批变化再关', async () => {
+    const dom = bootLate(nxAdblockPage({ close: '' }),
+        'https://www.nexusmods.com/helldivers2/mods/18959?tab=files');
+    const win = dom.window;
+    const d = win.document;
+    const shell = d.getElementById('ab-shell');
+    const wrap = d.createElement('div');
+    wrap.style.display = 'none';
+    let clicks = 0;
+    const btn = d.createElement('button');
+    btn.setAttribute('aria-label', 'Close');
+    btn.addEventListener('click', () => { clicks++; shell.remove(); });
+    wrap.appendChild(btn);
+    shell.appendChild(wrap);
+    win.eval(CODE);
+    await wait(90);
+    assert.strictEqual(clicks, 0, '被隐藏的关闭控件不得被点');
+    wrap.style.display = '';
+    d.body.appendChild(d.createElement('span'));          // 制造一批 DOM 变化
+    await wait(140);
+    assert.strictEqual(clicks, 1, '显示出来后应被关掉，实际 ' + clicks);
+    dom.window.close();
+});
+
+await test('反拦截弹窗：关闭类名/名称的会员跳转链接不点；同外壳有真按钮时只点按钮', async () => {
+    const premium = '<a class="nx-modal__close" id="ab-x-premium" aria-label="Close" ' +
+        'href="https://users.nexusmods.com/account/billing/premium">×</a>';
+    const url = 'https://www.nexusmods.com/helldivers2/mods/18959?tab=files';
+    /* 只有会员跳转链接：一个候选都不该有 → 不点、外壳保留 */
+    const only = bootLate(nxAdblockPage({ close: premium }), url);
+    const d1 = only.window.document;
+    let premiumClicks = 0;
+    d1.getElementById('ab-x-premium').addEventListener('click', () => { premiumClicks++; });
+    only.window.eval(CODE);
+    await wait(90);
+    assert.strictEqual(premiumClicks, 0, '会员跳转链接伪装成关闭按钮时不得点击');
+    assert.ok(d1.getElementById('ab-shell'), '不应移除弹窗');
+    assert.strictEqual(d1.body.style.overflow, 'hidden', '不得改动滚动锁');
+    only.window.close();
+
+    /* 会员链接 + 真按钮：唯一候选是真按钮 */
+    const both = bootLate(nxAdblockPage({
+        close: premium + '<button type="button" class="nx-modal__close" aria-label="Close" id="ab-x-real">x</button>',
+    }), url);
+    const d2 = both.window.document;
+    let premium2 = 0;
+    let real = 0;
+    const shell2 = d2.getElementById('ab-shell');
+    d2.getElementById('ab-x-premium').addEventListener('click', () => { premium2++; });
+    d2.getElementById('ab-x-real').addEventListener('click', () => { real++; shell2.remove(); });
+    both.window.eval(CODE);
+    await wait(90);
+    assert.strictEqual(premium2, 0, '会员跳转链接不得被点');
+    assert.strictEqual(real, 1, '真按钮应被点一次，实际 ' + real);
+    both.window.close();
+});
+
+await test('反拦截弹窗：关闭锚点只允许无 href / 纯 #；submit 与 disabled 一律不点', async () => {
+    const url = 'https://www.nexusmods.com/helldivers2/mods/18959?tab=files';
+    /* 纯 # 锚点：允许（站方常这么写关闭） */
+    const hash = bootLate(nxAdblockPage({
+        close: '<a class="nx-modal__close" href="#" aria-label="Close" id="ab-hash">×</a>',
+    }), url);
+    const d1 = hash.window.document;
+    const shell1 = d1.getElementById('ab-shell');
+    let hashClicks = 0;
+    d1.getElementById('ab-hash').addEventListener('click', () => { hashClicks++; shell1.remove(); });
+    hash.window.eval(CODE);
+    await wait(90);
+    assert.strictEqual(hashClicks, 1, '纯 # 关闭锚点应被点一次，实际 ' + hashClicks);
+    hash.window.close();
+
+    /* submit 按钮：排除（默认会提交表单）；同外壳再放一个 disabled 真按钮也排除 */
+    const sub = bootLate(nxAdblockPage({
+        close: '<form><button class="nx-modal__close" type="submit" aria-label="Close" id="ab-submit">x</button></form>' +
+            '<button type="button" class="nx-modal__close" aria-label="Close" id="ab-disabled" disabled>x</button>',
+    }), url);
+    const d2 = sub.window.document;
+    let subClicks = 0;
+    let disClicks = 0;
+    d2.getElementById('ab-submit').addEventListener('click', (ev) => { ev.preventDefault(); subClicks++; });
+    d2.getElementById('ab-disabled').addEventListener('click', () => { disClicks++; });
+    sub.window.eval(CODE);
+    await wait(90);
+    assert.strictEqual(subClicks, 0, 'submit 按钮不得被点（会提交表单）');
+    assert.strictEqual(disClicks, 0, 'disabled 按钮不得被点');
+    assert.ok(d2.getElementById('ab-shell'), '没有合格候选时不得移除弹窗');
+    sub.window.close();
+});
+
+await test('反拦截弹窗：form 属性关联只放行 type=button；:disabled 继承 / href="" / 外链内控件都不点', async () => {
+    const url = 'https://www.nexusmods.com/helldivers2/mods/18959?tab=files';
+
+    /* 1) form 属性关联（form 在 shell 外，按钮用 form="id" 连过去）：
+     *    无 type ⇒ DOM 归一为 submit → 不点；显式 type=button ⇒ 唯一候选，点一次 */
+    const linked = bootLate(nxAdblockPage({
+        extra: '<form id="ab-form" action="#"></form>',
+        close: '<button form="ab-form" class="nx-modal__close" aria-label="Close" id="ab-formdefault">x</button>' +
+            '<button form="ab-form" type="button" class="nx-modal__close" aria-label="Close" id="ab-formbutton">x</button>',
+    }), url);
+    const dl = linked.window.document;
+    const shellL = dl.getElementById('ab-shell');
+    let formDefault = 0;
+    let formButton = 0;
+    dl.getElementById('ab-formdefault').addEventListener('click', (ev) => { ev.preventDefault(); formDefault++; });
+    dl.getElementById('ab-formbutton').addEventListener('click', () => { formButton++; shellL.remove(); });
+    linked.window.eval(CODE);
+    await wait(90);
+    assert.strictEqual(formDefault, 0, 'form 关联且无 type 的按钮（默认 submit）不得被点');
+    assert.strictEqual(formButton, 1, 'form 关联的 type=button 应被点一次，实际 ' + formButton);
+    linked.window.close();
+
+    /* 2) <fieldset disabled> 继承：type=button 也点不得 */
+    const fieldset = bootLate(nxAdblockPage({
+        close: '<fieldset disabled><button type="button" class="nx-modal__close" aria-label="Close" id="ab-fs">x</button></fieldset>',
+    }), url);
+    const df = fieldset.window.document;
+    let fsClicks = 0;
+    df.getElementById('ab-fs').addEventListener('click', () => { fsClicks++; });
+    fieldset.window.eval(CODE);
+    await wait(90);
+    assert.strictEqual(fsClicks, 0, 'fieldset disabled 继承下的按钮不得被点');
+    assert.ok(df.getElementById('ab-shell'), '不得移除弹窗');
+    fieldset.window.close();
+
+    /* 3) href=""（会重载页面）与 4) 真实外链内的 role=button：都不点 */
+    const emptyHref = bootLate(nxAdblockPage({
+        close: '<a href="" class="nx-modal__close" aria-label="Close" id="ab-empty">×</a>',
+    }), url);
+    const de = emptyHref.window.document;
+    let emptyClicks = 0;
+    de.getElementById('ab-empty').addEventListener('click', (ev) => { ev.preventDefault(); emptyClicks++; });
+    emptyHref.window.eval(CODE);
+    await wait(90);
+    assert.strictEqual(emptyClicks, 0, 'href="" 的关闭锚点不得被点（会重载页面）');
+    emptyHref.window.close();
+
+    const inner = bootLate(nxAdblockPage({
+        close: '<a href="https://www.nexusmods.com/users/someone"><span role="button" class="nx-modal__close" aria-label="Close" id="ab-inner">×</span></a>',
+    }), url);
+    const di = inner.window.document;
+    let innerClicks = 0;
+    di.getElementById('ab-inner').addEventListener('click', (ev) => { ev.preventDefault(); innerClicks++; });
+    inner.window.eval(CODE);
+    await wait(90);
+    assert.strictEqual(innerClicks, 0, '位于真实跳转锚点内的 role=button 不得被点');
+    assert.ok(di.getElementById('ab-shell'), '不得移除弹窗');
+    inner.window.close();
+});
+
 const NL = String.fromCharCode(10);
 console.log(NL + passed + ' passed, ' + failures.length + ' failed');
 if (failures.length) {

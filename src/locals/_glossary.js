@@ -171,6 +171,65 @@ const EXCEPTIONS = Object.freeze({
             '下载总次数，每 15 分钟更新一次': '不带句号（同句另一处）',
         },
     },
+    /* ---- v1.0.18：同一概念的两种写法，两侧各有真实来源，按**界面出处**登记 ----
+     * 这些不是「同一个句子翻了两遍」，而是两个站点各自的既有 / 站方中文写法：
+     * 选择跟随出处而不是强行统一，是因为 mod.io 与 Thunderstore 的中文界面由站方自己给出，
+     * 汉化脚本改写成语料里的另一种写法反而会和站方其它同屏文案打架。 */
+    'other': {
+        allow: {
+            '其它': '分类枚举 / 折叠组标题（Nexus、mod.io 词表）',
+            '其他': 'Thunderstore 分类目录既有译法',
+        },
+    },
+    'models and textures': {
+        allow: {
+            '模型与贴图': '术语表主译法（Nexus / Thunderstore 分类枚举）',
+            '模型和纹理': 'mod.io 站方中文界面实测写法（/g/cyberpunk-2077/m）',
+        },
+    },
+    'character customization': {
+        allow: {
+            '角色定制': 'Nexus 分类枚举既有译法',
+            '人物自定义': 'mod.io 站方中文界面实测写法',
+        },
+    },
+    'faces': {
+        allow: {
+            '面部': 'mod.io 站方中文界面实测写法 / Nexus 词表',
+            '面孔': 'Thunderstore 分类目录既有译法',
+        },
+    },
+    'immersion': {
+        allow: {
+            '沉浸感': 'Nexus 标签与分类既有译法',
+            '沉浸': 'mod.io 站方中文界面实测写法',
+        },
+    },
+    'sound': {
+        allow: {
+            '音效': 'Thunderstore 分类目录既有译法',
+            '声音': 'mod.io 站方中文界面实测写法（游戏页分类树）',
+        },
+    },
+    'graphics': {
+        allow: {
+            '图形': 'Nexus 标签分类既有译法',
+            '画面': 'Thunderstore 分类目录既有译法',
+        },
+    },
+    'my profile': {
+        allow: {
+            '我的个人资料': 'Nexus 账户菜单（实页 DOM）',
+            '我的个人主页': 'Thunderstore 自有导航既有译法',
+        },
+    },
+    /* 与 'to' 同源：日期范围标签 vs 图表范围输入标签 */
+    'from': {
+        allow: {
+            '起始日期': '日期选择器标签（From）',
+            '从': 'Highcharts 范围输入标签（From）',
+        },
+    },
 });
 
 /* 归一化：与 test/glossary.test.mjs、term 审计脚本同一口径 */

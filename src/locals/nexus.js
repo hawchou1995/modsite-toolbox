@@ -444,6 +444,86 @@ const NX_LANGUAGE_VOCAB = Object.freeze({
     'Chinese': '中文',
 });
 
+/* ---- 详情页侧栏标签徽标（tag chips）与标签建议弹层 ----
+ * 取证：https://www.nexusmods.com/helldivers2/mods/16741（2026-12-11，匿名可达）
+ *   <div class="sideitems side-tags"><ul class="tags"><li>
+ *     <a class="btn inline-flex" href="…/mods/?tags_yes[]=1039&tag=Replacer">
+ *       <svg class="icon icon-tag"></svg><span class="flex-label">Replacer</span></a>
+ * 这些值是**站方受控标签库**（tags_yes[] 的取值），不是作者自由填写的文本；
+ * 但同一个词也可能是模组名（真有一个叫 Replacer 的模组），所以只在这一层徽标里翻，
+ * 且必须带 tags_yes[] / tags_no[] 落点。词表只收有把握的常见标签，其余保持原文。 */
+const NX_TAG_CHIP_ZH = Object.freeze({
+    'Replacer': '替换',
+    'Models/Meshes': '模型/网格',
+    'Related to Movies/TV/Books/Other Games': '关联影视/书籍/其他游戏',
+    'Armour': '护甲',
+    'Weapons': '武器',
+    'Audio': '音频',
+    'Gameplay': '玩法',
+    'Visuals': '视觉',
+    'User Interface': '用户界面',
+    'Utilities': '实用工具',
+    'Miscellaneous': '杂项',
+    'Animations': '动画',
+    'Textures': '贴图',
+    'Models and Textures': '模型与贴图',
+    'Environment': '环境',
+    'Characters': '角色',
+    'Creatures': '生物',
+    'Items and Objects': '物品与物件',
+    'Quests': '任务',
+    'Maps': '地图',
+    'Vehicles': '载具',
+    'Weather and Lighting': '天气与光照',
+    'Patches': '补丁',
+    'Cheats': '作弊',
+    'Save Games': '存档',
+    'Player Home': '玩家住宅',
+    'Immersion': '沉浸感',
+    'Lore-Friendly': '贴合世界观',
+    'Balanced': '平衡',
+    'Quality of Life': '体验优化',
+});
+
+/* ---- 标签建议弹层（Suggest tags for this mod）的分组名 ----
+ * 未登录时弹层只有标题与「You must be logged in to edit tags」；登录后是站方标签库分组
+ * （Adult Content / Generative AI Usage / Attributes / Audio / Balance / Compatibility / Components…）。
+ * 分组名与标签同属站方受控词表，弹层外（模组名、描述、评论）不受影响。 */
+const NX_TAG_GROUP_ZH = Object.freeze({
+    'Adult Content': '成人内容',
+    'Generative AI Usage': '生成式 AI 使用情况',
+    'Attributes': '属性',
+    'Audio': '音频',
+    'Balance': '平衡',
+    'Compatibility': '兼容性',
+    'Components': '组件',
+    'Gameplay': '玩法',
+    'Graphics': '图形',
+    'Immersion': '沉浸感',
+    'Items and Objects': '物品与物件',
+    'Locations': '地点',
+    'Models and Textures': '模型与贴图',
+    'NPCs': 'NPC',
+    'Quests': '任务',
+    'Skills and Perks': '技能与专长',
+    'UI': '界面',
+    'Utilities': '实用工具',
+    'Weapons and Armour': '武器与护甲',
+    'Other': '其它',
+});
+
+/* ---- 建议标签弹层里的「全大写标签名 + 括号计数」形态（v1.0.18）----
+ * 登录后弹层按分组列出可建议的标签，实机形态（用户截图）：`BODY STIGMA (0)`、
+ * `MODELS/MESHES (99)`，行尾还有锁 / 加号图标（字体字形，ignore 已整族跳过）。
+ * 计数与图标一位不动；只有名字能在既有受控词表里找到（大小写不敏感）时才翻，
+ * 其余保留站方 / 作者原文。地图用大写键，避免与徽标层的小写混写冲突。 */
+const NX_TAG_UPPER_ZH = (() => {
+    const map = new Map();
+    for (const [en, zh] of Object.entries(NX_TAG_CHIP_ZH)) map.set(en.toUpperCase(), zh);
+    for (const [en, zh] of Object.entries(NX_TAG_GROUP_ZH)) map.set(en.toUpperCase(), zh);
+    return map;
+})();
+
 SITES.push({
     id: 'nexus',
     name: 'Nexus Mods',
@@ -494,6 +574,10 @@ SITES.push({
         '.ipsDataItem_lastPoster',
         '.ipsDataItem_lastPoster__title',
         'a.ipsDataItem_title[href*="/topic/"]',
+        /* 图标字体连字：<i class="material-icons">cloud_upload</i> / account_circle / close …
+         * 这些文本是被字体渲染成图标的**字形名**，翻了图标就变成一串汉字，
+         * 页头的上传/账户/关闭按钮全部走样。整族跳过（文本与 aria-label 都不碰）。 */
+        'i.material-icons', '[class*="material-icons"]', '[class*="material-symbols"]',
         'script', 'style', 'noscript',
     ].join(','),
 
@@ -739,6 +823,29 @@ SITES.push({
             'Terms of Service': '服务条款',
             'Privacy Policy': '隐私政策',
             'Kudos': '赞许',
+
+            /* ---- 2026-12 顶栏 / 账户菜单 / 通知面板补漏（实页 DOM，2026-12-11）----
+             * 旧版页头（rj-* 组件）与新版前端的账户菜单共用这一批文案。图标字体连字
+             * （cloud_upload / account_circle / close 之类）不在此列 —— 它们是字形名，
+             * 翻了图标就变成文字，站点 ignore 里已按 material-icons 整族跳过。 */
+            'Download App': '下载应用',
+            'My profile': '我的个人资料',
+            'My collections': '我的合集',
+            'My media': '我的媒体',
+            'My wallet': '我的钱包',
+            'Site preferences': '站点偏好设置',
+            'Download history': '下载历史',
+            'No unread notifications right now': '目前没有未读通知',
+            /* 下载状态（文件页 / 文件行；站方固定句，与模组内容无关） */
+            "You haven't downloaded this mod yet": '你还没有下载这个模组',
+            'You have downloaded this mod': '你已下载这个模组',
+            'You have to be logged in to download files': '你需要登录才能下载文件',
+            /* 站内 Premium 试用横幅（新版前端页头下方）：
+             *   <span class="font-semibold">Try Premium free</span> - unlock faster downloads & 1-click installs
+             *   <a class="nxm-button">Start free trial</a>
+             * 只翻文案，CTA 落点与按钮一个字节都不动。 */
+            '- unlock faster downloads & 1-click installs': '：解锁更快的下载速度与一键安装',
+            'Start free trial now': '立即免费试用',
         },
 
         /* ---------------- 首页 ---------------- */
@@ -2023,6 +2130,190 @@ SITES.push({
                 'div[class~="bg-premium-weak"] a.nxm-button' +
                 '[href*="users.nexusmods.com/register"][href*="premium="]',
             dict: { 'Start free trial': '免费试用' },
+        },
+
+        /* ================= v1.0.18：2026-12 实页补漏 =================
+         * 取证页（全部为匿名可达的真实线上 DOM，2026-12-11）：
+         *   旧版详情页  https://www.nexusmods.com/helldivers2/mods/16741
+         *   统计标签页  …/mods/16741?tab=stats
+         *   文件标签页  …/mods/16741?tab=files
+         *   新版浏览页  https://www.nexusmods.com/games/helldivers2/mods（快速搜索弹层）
+         * 共同口径：只钉站方真实结构（id / data-e2eid / aria-label / 站方类名），
+         * 模组名、作者、描述正文、游戏名与自由标签一律不动。 */
+        {
+            /* ---- 账户菜单角色行 ----
+             *   <div class="user-profile-menu-content">…<div class="user-profile-menu-role">Member</div>
+             * Member 是站方角色名，但单词形态太普（用户名、正文都可能是），
+             * 所以只在账户菜单这一层容器里翻。 */
+            pages: 'all',
+            selector: 'div.user-profile-menu-content',
+            dict: { 'Member': '成员' },
+        },
+        {
+            /* ---- 面包屑（真实 DOM 2026-12-11，/helldivers2/mods/16741）----
+             *   <ul id="breadcrumb" class="clearfix mod-crumb">
+             *     <li><a href="/">Home</a></li>
+             *     <li><a href="/games/helldivers2">Helldivers 2</a></li>
+             *     <li><a href="/games/helldivers2/mods">Mods</a></li>
+             *     <li><a href="…/mods?categoryName=Armour">Armour</a></li>
+             *     <li>Bunny (The First Descendant)</li>          ← 末段是模组名，不是链接
+             * 面包屑整族落在 ignore 的 `[href*="/games/"]` 里，只靠 selector 够不着——
+             * 必须用 allow 放行这一层 a：分类名走 NX_CATEGORY_VOCAB，列表段是站方固定词
+             * Mods；游戏名不在任何词表里、末段模组名不是链接，两者逐字节原样。 */
+            pages: ['mod', 'browse', 'game', 'media', 'collection'],
+            selector: '#breadcrumb, ul.mod-crumb',
+            allow: '#breadcrumb a, ul.mod-crumb a',
+            dict: Object.assign({ 'Mods': '模组' }, NX_CATEGORY_VOCAB),
+        },
+        {
+            /* ---- 详情页侧栏标签徽标（<span class="flex-label">Replacer</span>）----
+             *   <div class="sideitems side-tags"><ul class="tags"><li>
+             *     <a class="btn inline-flex" href="…/mods/?tags_yes[]=1039&tag=Replacer">
+             *       <svg class="icon icon-tag"></svg><span class="flex-label">Replacer</span></a>
+             * 标签链接同样是 `/games/…` 落点（在 ignore 里），因此需要 allow；
+             * 只认带 tags_yes[] / tags_no[] 的链接，模组标题与描述正文里的同形单词不在这层结构里。 */
+            pages: ['mod'],
+            selector: '.side-tags a[href*="tags_yes[]"], .side-tags a[href*="tags_no[]"]',
+            allow: '.side-tags a[href*="tags_yes[]"], .side-tags a[href*="tags_no[]"]',
+            dict: NX_TAG_CHIP_ZH,
+        },
+        {
+            /* ---- 视频动作链接（真实 DOM 2026-12-11）----
+             *   <a href="…/helldivers2/videos/add"><div class="section-content">
+             *     <i class="material-icons">video_call</i><span>ADD A <strong>VIDEO</strong></span></div></a>
+             *   <a href="…/helldivers2/videos/add/">Link a new video</a>
+             *   <a data-nav-label="upload_video" href="…/videos/add">Upload video <i class="material-icons">…</i></a>
+             * 站点把 `a[href*="/videos/"]` 整族当 UGC 保护（ignore），因此这里用 allow 只放行
+             * 「上传/关联视频」这几个真实动作落点；ADD A <strong>VIDEO</strong> 由引擎的拆词规则
+             * 拼成「添加视频」，词表条目只负责整串的两种形态。 */
+            pages: ['mod'],
+            selector: 'a[href*="/videos/add"]',
+            allow: 'a[href*="/videos/add"]',
+            dict: {
+                'Upload video': '上传视频',
+                'Link a new video': '关联新视频',
+            },
+        },
+        {
+            /* ---- 标签建议弹层 ----
+             *   <div class="popup-mod-tagging popup"><h2>Suggest tags for this mod</h2>
+             *     <div class="info warning notice" id="error-box">… You must be logged in to edit tags
+             * 登录后同一容器里是站方标签分组；标题与分组都属站方受控词表。 */
+            pages: ['mod'],
+            selector: '.popup-mod-tagging',
+            dict: Object.assign({
+                'Suggest tags for this mod': '为此模组推荐标签',
+                'You must be logged in to edit tags': '你需要登录才能编辑标签',
+                /* v1.0.18：弹层里的四条标签状态图例（用户截图；未登录时站点不渲染这一层） */
+                'Tags confirmed by the author': '作者已确认的标签',
+                'Tags confirmed by users': '用户已确认的标签',
+                'Tags not confirmed yet': '尚未确认的标签',
+                'Tags rejected by the author': '作者已拒绝的标签',
+            }, NX_TAG_GROUP_ZH),
+            patterns: [
+                /* 建议标签行的「全大写标签名 + 括号计数」：`BODY STIGMA (0)`、`MODELS/MESHES (99)`。
+                 * 计数与行尾锁/加号图标一位不动；名字只有命中既有受控词表（大小写不敏感）才翻，
+                 * 未收录的（含作者自由标签）原样保留——整串是函数模式，不命中就是原文。 */
+                [/^(.+?)\s*\(\s*(\d+)\s*\)$/, (all, name, count) => {
+                    const zh = NX_TAG_UPPER_ZH.get(String(name).trim().toUpperCase());
+                    return zh ? zh + ' (' + count + ')' : all;
+                }],
+            ],
+        },
+        {
+            /* ---- 统计标签页的 HTML 层 ----
+             *   <div class="container tab-stats"><div class="tabbed-section">
+             *     <h2>Mod statistics</h2> … <div class="sortheading">DATA GROUPING:</div>
+             *     <a class="btn data-grouping">Auto / Daily / Weekly / Monthly</a>
+             * 图表内部是 SVG，见下一条规则。 */
+            pages: ['mod'],
+            selector: '.tab-stats',
+            dict: {
+                'Mod statistics': '模组统计',
+                'DATA GROUPING:': '数据分组：',
+                'Auto': '自动',
+                'Daily': '按日',
+                'Weekly': '按周',
+                'Monthly': '按月',
+                'Loading...': '加载中…',
+            },
+        },
+        {
+            /* ---- 统计图表里的 Highcharts SVG 文本（真实 DOM 2026-12-11）----
+             *   g.highcharts-range-selector-buttons > text   Zoom
+             *   g.highcharts-button            > text        1m / 3m / 6m / YTD / 1y / All
+             *   g.highcharts-range-label       > text        From / To
+             *   g.highcharts-range-input       > text        日期可见值（Sep 29, 2026）← 不翻
+             *   g.highcharts-legend-item       > text        Downloads / Endorsements / Page Views
+             *   text.highcharts-title                        Mod Download History
+             *   text.highcharts-axis-title                   Totals / Total Endorsements
+             * 只认这几类容器：坐标轴刻度（12. Oct、0…2800）、数据点标签、日期控件可见值
+             * 一律原样；缩放/范围选择的交互与 Highcharts 自己管的 SVG 结构一个字节都不动，
+             * 译文都比原文短，不会撑破按钮底框。 */
+            pages: ['mod'],
+            selector: 'g.highcharts-range-selector-buttons text, ' +
+                'g.highcharts-button text, ' +
+                'g.highcharts-range-label text, ' +
+                'g.highcharts-legend-item text, ' +
+                'text.highcharts-title, text.highcharts-axis-title',
+            dict: {
+                'Zoom': '缩放',
+                'From': '从',
+                'To': '至',
+                'Totals': '总计',
+                'Total Endorsements': '总认可数',
+                'Mod Download History': '模组下载历史',
+                'Downloads': '下载量',
+                'Endorsements': '认可数',
+                'Page Views': '浏览量',
+            },
+            patterns: [
+                [/^1m$/, '1月'],
+                [/^3m$/, '3月'],
+                [/^6m$/, '6月'],
+                [/^1y$/, '1年'],
+                [/^YTD$/, '年初'],
+                [/^All$/, '全部'],
+            ],
+        },
+        {
+            /* ---- 新版前端快速搜索弹层（真实 DOM 2026-12-11）----
+             * 锚点：<div role="dialog" aria-label="Search Nexus mods"> —— aria-label 是稳定字符串，
+             * 内部 headlessui 的 id 每次渲染都变，不能当锚点。
+             *   input#quick-search-keyword        placeholder "Search mods, games, collections, images & videos"
+             *   [data-testid="chip-filters"] button[data-e2eid^="filter-"] > span
+             *   section[aria-labelledby="overview-games"] > p        My games / Popular games
+             *   section[aria-labelledby="recent-searches"]           Recent Searches / Clear all
+             *   底部按键提示：Enter / Select、Esc / Close、箭头旁 Move
+             *   "Customise your " + <a>search preferences</a>
+             * 游戏名条目（Skyrim Special Edition 等）不在词库内，原样保留。 */
+            pages: 'all',
+            selector: '[aria-label="Search Nexus mods"]',
+            dict: {
+                'Search mods, games, collections, images & videos': '搜索模组、游戏、合集、图片和视频',
+                'Search games': '搜索游戏',
+                'Search keyword': '搜索关键词',
+                'All content': '全部内容',
+                'Games': '游戏',
+                'Mods': '模组',
+                'Collections': '合集',
+                'Images': '图片',
+                'Videos': '视频',
+                'Users': '用户',
+                'Recent Searches': '最近搜索',
+                'Clear all': '全部清除',
+                'My games': '我的游戏',
+                'Popular games': '热门游戏',
+                'Popular': '热门',
+                'Select': '选择',
+                'Move': '移动',
+                'Close': '关闭',
+                'Customise your': '自定义你的',
+                'search preferences': '搜索偏好',
+                'View all results': '查看全部结果',
+                'No results found': '未找到结果',
+                'Clear search': '清除搜索',
+            },
         },
     ],
 });

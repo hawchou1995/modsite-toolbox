@@ -3752,6 +3752,256 @@ await test('Thunderstore v1.0.17：社区总览排序下拉（aria-label 双态�
     dom.window.close();
 });
 
+/* ============================ v1.0.18 回归 ============================ */
+
+const NX_V118_SHADOW_HTML = `<!DOCTYPE html><html><body>
+  <div id="wrap"><mod-download-modal></mod-download-modal></div>
+  <p class="note">Later</p>
+</body></html>`;
+
+await test('Shadow DOM：开放 root 内的文案被翻译，关闭开关逐字还原，再开启复译', async () => {
+    const dom = boot(NX_V118_SHADOW_HTML, 'https://www.nexusmods.com/helldivers2/mods/16741?tab=files');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    const host = d.querySelector('mod-download-modal');
+    const sr = host.attachShadow({ mode: 'open' });
+    sr.innerHTML = '<button class="dl"><span>Manual</span></button>';
+    api.rescan();
+    await wait(40);
+    assert.ok(sr.textContent.includes('手动'), 'shadow root 内 Manual 未翻译：' + sr.textContent);
+    api.setEnabled(false);
+    assert.ok(sr.textContent.includes('Manual'), '关闭开关后 shadow 内译文未还原：' + sr.textContent);
+    api.setEnabled(true);
+    await wait(40);
+    assert.ok(sr.textContent.includes('手动'), '重新开启后 shadow 内未复译：' + sr.textContent);
+    dom.window.close();
+});
+
+await test('Shadow DOM：组件反复挂载后登记数与观察器都有界（F1 泄漏回归）', async () => {
+    const dom = boot('<!DOCTYPE html><html><body><div id="mount"></div></body></html>',
+        'https://www.nexusmods.com/helldivers2/mods/16741');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    const mount = d.getElementById('mount');
+    for (let i = 0; i < 40; i++) {
+        const el = d.createElement('x-widget');
+        mount.appendChild(el);
+        try { el.attachShadow({ mode: 'open' }).innerHTML = '<span>Upload</span>'; } catch (e) { /* 不支持就不测这轮 */ }
+        api.rescan();
+        el.remove();
+    }
+    api.rescan();
+    const info = api.shadow;
+    assert.ok(info.roots <= 24, 'shadow 登记数应受上限约束，实际 ' + info.roots);
+    assert.ok(info.observers <= 24, 'shadow 观察器数应受上限约束，实际 ' + info.observers);
+    dom.window.close();
+});
+
+/* 宿主 isConnected 与「被上限淘汰但仍挂在文档上」两条：父会话复核补的回归。
+ * 30 个组件同时挂着（超过 24 上限），关开关时**每一个仍在文档上的 root** 都必须还原，
+ * 不能因为被淘汰过就留下中文残影；把宿主全部摘掉后，登记表与观察器都要清零。 */
+await test('Shadow DOM：宿主卸载即清观察器；被上限淘汰但仍挂着的 root 关开关时照样逐字还原', async () => {
+    const dom = boot('<!DOCTYPE html><html><body><div id="mount"></div></body></html>',
+        'https://www.nexusmods.com/helldivers2/mods/16741');
+    const d = dom.window.document;
+    const api = dom.window.__MODS_ZH__;
+    const mount = d.getElementById('mount');
+    const mounted = [];
+    for (let i = 0; i < 30; i++) {
+        const el = d.createElement('x-widget');
+        mount.appendChild(el);
+        const sr = el.attachShadow({ mode: 'open' });
+        sr.innerHTML = '<button><span>Manual</span></button>';
+        mounted.push({ el, sr });
+    }
+    api.rescan();
+    await wait(40);
+    assert.ok(api.shadow.roots <= 24, '登记数应受上限约束，实际 ' + api.shadow.roots);
+    assert.ok(mounted.every(m => m.sr.textContent.includes('手动')),
+        '仍在文档上的 root 都应翻译：' + mounted.map(m => m.sr.textContent).join(' | '));
+    api.setEnabled(false);
+    assert.deepStrictEqual(mounted.filter(m => m.sr.textContent.includes('手动')).map(m => m.el.tagName), [],
+        '关开关后被上限淘汰但仍挂着的 root 未还原：' +
+        mounted.map((m, i) => i + ':' + m.sr.textContent).join(' | '));
+    for (const m of mounted) m.el.remove();
+    api.rescan();
+    assert.strictEqual(api.shadow.observers, 0, '宿主卸载后观察器应清零，实际 ' + api.shadow.observers);
+    assert.strictEqual(api.shadow.roots, 0, '宿主卸载后登记应清零，实际 ' + api.shadow.roots);
+    dom.window.close();
+});
+
+const NX_V118_NAV_HTML = `<!DOCTYPE html><html><body>
+  <header><nav>
+    <a href="https://next.nexusmods.com/upload"><div class="section-content"><i class="material-icons">cloud_upload</i><span>UPLOAD A <strong>MOD</strong></span></div></a>
+  </nav></header>
+  <div class="mod-description" id="ugc"><span>UPLOAD A <strong>MOD</strong></span></div>
+  <a href="https://www.nexusmods.com/helldivers2/mods" id="prose-link"><i class="material-icons">build</i><span>UPLOAD A <strong>MOD</strong></span> for fun</a>
+  <div class="user-card"><a href="/users/someone" id="card-link"><i class="material-icons">person</i><span>UPLOAD A <strong>MOD</strong></span></a></div>
+</body></html>`;
+
+await test('拆词导航动作：只改已取证容器（页头/组件宿主/动作落点），作者正文与同形卡片链接不动（F2）', async () => {
+    const dom = boot(NX_V118_NAV_HTML, 'https://www.nexusmods.com/helldivers2/mods/16741');
+    const d = dom.window.document;
+    const nav = d.querySelector('nav');
+    assert.ok(nav.textContent.includes('上传模组'), '导航动作未翻译（图标字形应被剔除后比对）：' + nav.textContent);
+    assert.ok(!/上传\s+模组/.test(nav.textContent), '中文不应带空格：' + nav.textContent);
+    assert.strictEqual(d.getElementById('ugc').textContent.replace(/\s+/g, ' ').trim(), 'UPLOAD A MOD',
+        '描述正文里的同形句子被改写：' + d.getElementById('ugc').textContent);
+    assert.ok(d.getElementById('prose-link').textContent.includes('UPLOAD A'),
+        '带额外文字的链接不应命中：' + d.getElementById('prose-link').textContent);
+    assert.ok(d.getElementById('card-link').textContent.includes('UPLOAD A') &&
+        !d.getElementById('card-link').textContent.includes('上传'),
+        '未取证容器里的同形链接不应命中：' + d.getElementById('card-link').textContent);
+    dom.window.close();
+});
+
+const NX_V118_MOD_HTML = `<!DOCTYPE html><html><body>
+  <ul id="breadcrumb" class="clearfix mod-crumb">
+    <li><a href="/">Home</a></li>
+    <li><a href="https://www.nexusmods.com/games/helldivers2">Helldivers 2</a></li>
+    <li><a href="https://www.nexusmods.com/games/helldivers2/mods">Mods</a></li>
+    <li><a href="https://www.nexusmods.com/games/helldivers2/mods?categoryName=Armour">Armour</a></li>
+    <li>Bunny (The First Descendant)</li>
+  </ul>
+  <div class="sideitems side-tags">
+    <h2>Mod tags</h2>
+    <div class="sideitem clearfix"><ul class="tags">
+      <li><a class="btn inline-flex" href="https://www.nexusmods.com/games/helldivers2/mods/?tags_yes[]=1039&amp;tag=Replacer"><svg class="icon icon-tag"></svg><span class="flex-label">Replacer</span></a></li>
+      <li><a class="btn inline-flex" href="https://www.nexusmods.com/games/helldivers2/mods/?tags_yes[]=1065&amp;tag=Models%2FMeshes"><svg class="icon icon-tag"></svg><span class="flex-label">Models/Meshes</span></a></li>
+    </ul></div>
+  </div>
+  <li id="action-media"><a href="https://www.nexusmods.com/helldivers2/videos/add/">Link a new video</a></li>
+  <div class="mod-title" id="ugc-title">Replacer</div>
+</body></html>`;
+
+await test('v1.0.18 Nexus：面包屑（含 /games/ ignore）、标签徽标与视频动作靠 allow 命中，UGC 不动', async () => {
+    const dom = boot(NX_V118_MOD_HTML, 'https://www.nexusmods.com/helldivers2/mods/16741');
+    const d = dom.window.document;
+    const crumb = d.getElementById('breadcrumb');
+    assert.ok(crumb.textContent.includes('模组'), '面包屑 Mods 未翻译：' + crumb.textContent);
+    assert.ok(crumb.textContent.includes('护甲'), '面包屑 Armour 未翻译：' + crumb.textContent);
+    assert.ok(crumb.textContent.includes('Helldivers 2'), '游戏名被改写：' + crumb.textContent);
+    assert.ok(crumb.textContent.includes('Bunny (The First Descendant)'), '模组名被改写：' + crumb.textContent);
+    const tags = d.querySelector('.side-tags');
+    assert.ok(tags.textContent.includes('替换'), '标签 Replacer 未翻译：' + tags.textContent);
+    assert.ok(tags.textContent.includes('模型/网格'), '标签 Models/Meshes 未翻译：' + tags.textContent);
+    assert.strictEqual(d.querySelector('#action-media a').textContent.trim(), '关联新视频', 'Link a new video 未翻译');
+    assert.strictEqual(d.getElementById('ugc-title').textContent.trim(), 'Replacer', 'UGC 标题被改写');
+    dom.window.close();
+});
+
+const MI_V118_HTML = `<!DOCTYPE html><html><body>
+  <div class="tw-flex tw-gap-2"><button class="mod-btn-secondary"><div class="tw-flex"><span>Link account</span></div></button></div>
+  <div class="mod-border-theme-1">
+    <label class="mod-button-transition"><input type="checkbox"><span class="tw-flex"></span><span>Johnny Silverhand</span><span class="tw-ml-auto">6</span></label>
+    <label class="mod-button-transition"><input type="checkbox"><span class="tw-flex"></span><span>Animations</span></label>
+  </div>
+  <h2>Johnny Silverhand</h2>
+</body></html>`;
+
+await test('v1.0.18 mod.io：Link account 与 Cyberpunk 分类树（人物分类 / Animations）中文化，h2 不动', async () => {
+    const dom = boot(MI_V118_HTML, 'https://mod.io/g/cyberpunk-2077/m');
+    const d = dom.window.document;
+    assert.ok(d.body.textContent.includes('关联账户'), 'Link account 未翻译：' + d.body.textContent.slice(0, 200));
+    const panel = d.querySelector('.mod-border-theme-1');
+    assert.ok(panel.textContent.includes('强尼·银手'), '人物分类未翻译：' + panel.textContent);
+    assert.ok(panel.textContent.includes('动画'), 'Animations 未翻译：' + panel.textContent);
+    assert.ok(panel.textContent.includes('6'), '计数被改动：' + panel.textContent);
+    assert.strictEqual(d.querySelector('h2').textContent.trim(), 'Johnny Silverhand', 'h2（UGC 保护）被改写');
+    dom.window.close();
+});
+
+/* ---- v1.0.18 / F4：mod.io 排序是自定义 dialog 菜单（不是原生 select），动态打开后才挂树 ---- */
+const MI_V118_SORT_HTML = `<!DOCTYPE html><html><body>
+  <div class="tw-flex tw-gap-2"><button id="sort-trigger" aria-label="Sort by Trending" class="tw-flex">Trending</button></div>
+  <div class="tw-flex"><select id="time-select"><option value="" disabled selected>All</option><option value="Today">Today</option><option value="Last week">Last week</option></select></div>
+  <h2>Trending</h2>
+</body></html>`;
+
+await test('v1.0.18 mod.io：排序触发器（可见值 + aria-label）与原生 select 选项各自中文化，value 不动', async () => {
+    const dom = boot(MI_V118_SORT_HTML, 'https://mod.io/g');
+    const d = dom.window.document;
+    const trig = d.getElementById('sort-trigger');
+    assert.strictEqual(trig.textContent.trim(), '热门趋势', '触发器可见值未翻译：' + trig.textContent);
+    assert.strictEqual(trig.getAttribute('aria-label'), '排序依据：热门趋势',
+        'aria-label 未翻译：' + trig.getAttribute('aria-label'));
+    const sel = d.getElementById('time-select');
+    const opts = [...sel.options].map(o => o.textContent.trim() + '=' + o.value);
+    assert.deepStrictEqual(opts, ['全部=', '今天=Today', '最近一周=Last week'], 'select 选项未中文化或 value 被改：' + opts.join(' | '));
+    assert.strictEqual(sel.value, '', 'select 选中值被改动');
+    assert.strictEqual(d.querySelector('h2').textContent.trim(), 'Trending', 'h2（UGC 保护）被改写');
+    dom.window.close();
+});
+
+await test('v1.0.18 mod.io：排序菜单动态打开后，选项行/标题/关闭中文化，未收录选项与点击行为不变', async () => {
+    const dom = boot(MI_V118_SORT_HTML, 'https://mod.io/g');
+    const d = dom.window.document;
+    await wait(30);
+    const dlg = d.createElement('div');
+    dlg.setAttribute('role', 'dialog');
+    dlg.setAttribute('aria-modal', 'true');
+    dlg.setAttribute('aria-labelledby', 'sort-heading');
+    dlg.innerHTML =
+        '<div id="sort-heading"><h2 class="tw-text-h6 tw-font-bold">Sort by</h2></div>' +
+        '<button class="tw-flex tw-items-center tw-overflow-hidden">Close</button>' +
+        '<ul>' +
+        '<li><button class="tw-flex tw-items-center tw-justify-between tw-w-full tw-px-6 tw-py-3">Trending</button></li>' +
+        '<li><button class="tw-flex tw-items-center tw-justify-between tw-w-full tw-px-6 tw-py-3">Recently added</button></li>' +
+        '<li><button class="tw-flex tw-items-center tw-justify-between tw-w-full tw-px-6 tw-py-3">Most popular</button></li>' +
+        '<li><button class="tw-flex tw-items-center tw-justify-between tw-w-full tw-px-6 tw-py-3">Brand new</button></li>' +
+        '</ul>';
+    let clicks = 0;
+    dlg.querySelectorAll('li button')[2].addEventListener('click', () => { clicks++; });
+    d.body.appendChild(dlg);
+    await wait(120);
+    assert.strictEqual(dlg.querySelector('h2').textContent.trim(), '排序依据', '菜单标题未翻译');
+    assert.strictEqual(dlg.querySelector('button').textContent.trim(), '关闭', '关闭按钮未翻译');
+    const rows = [...dlg.querySelectorAll('li button')].map(b => b.textContent.trim());
+    assert.deepStrictEqual(rows, ['热门趋势', '最近添加', '最受欢迎', 'Brand new'],
+        '菜单选项行翻译不符：' + rows.join(' | '));
+    dlg.querySelectorAll('li button')[2].click();
+    assert.strictEqual(clicks, 1, '翻译后点击行为应不变');
+    dom.window.close();
+});
+
+/* ---- v1.0.18 / F4：Nexus 标签建议弹层的状态图例与「全大写 + 括号计数」 ---- */
+const NX_V118_TAGGING_HTML = `<!DOCTYPE html><html><body>
+  <div class="popup-mod-tagging popup" id="tagging">
+    <h2>Suggest tags for this mod</h2>
+    <ul class="legend">
+      <li>Tags confirmed by the author</li>
+      <li>Tags confirmed by users</li>
+      <li>Tags not confirmed yet</li>
+      <li>Tags rejected by the author</li>
+    </ul>
+    <h3>Adult Content</h3>
+    <ul class="tags">
+      <li><span class="tag-name">MODELS/MESHES (99)</span><i class="material-icons">lock</i></li>
+      <li><span class="tag-name">BODY STIGMA (0)</span><i class="material-icons">add</i></li>
+      <li><span class="tag-name">CUSTOM THING (3)</span></li>
+    </ul>
+  </div>
+</body></html>`;
+
+await test('v1.0.18 Nexus：标签建议弹层四条状态图例 + 全大写标签名（计数/图标/未收录名保留）', async () => {
+    const dom = boot(NX_V118_TAGGING_HTML, 'https://www.nexusmods.com/helldivers2/mods/16741');
+    const d = dom.window.document;
+    const popup = d.getElementById('tagging');
+    const text = popup.textContent.replace(/\s+/g, ' ');
+    assert.ok(text.includes('为此模组推荐标签'), '弹层标题未翻译：' + text);
+    assert.ok(text.includes('作者已确认的标签'), 'Tags confirmed by the author 未翻译：' + text);
+    assert.ok(text.includes('用户已确认的标签'), 'Tags confirmed by users 未翻译：' + text);
+    assert.ok(text.includes('尚未确认的标签'), 'Tags not confirmed yet 未翻译：' + text);
+    assert.ok(text.includes('作者已拒绝的标签'), 'Tags rejected by the author 未翻译：' + text);
+    assert.ok(text.includes('成人内容'), '分组名未翻译：' + text);
+    const names = [...popup.querySelectorAll('.tag-name')].map(n => n.textContent.trim());
+    assert.deepStrictEqual(names, ['模型/网格 (99)', 'BODY STIGMA (0)', 'CUSTOM THING (3)'],
+        '建议标签名/计数/未收录名处理不符：' + names.join(' | '));
+    const icons = [...popup.querySelectorAll('i.material-icons')].map(i => i.textContent.trim());
+    assert.deepStrictEqual(icons, ['lock', 'add'], '图标字形被改写：' + icons.join(' | '));
+    dom.window.close();
+});
+
 console.log('\n' + passed + ' passed, ' + failures.length + ' failed');
 if (failures.length) {
     for (const f of failures) console.error('\n--- ' + f.name + '\n' + (f.error && f.error.stack || f.error));

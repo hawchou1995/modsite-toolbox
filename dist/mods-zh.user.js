@@ -2,7 +2,7 @@
 // @name         模组站工具箱
 // @name:en      Mod Site Toolbox
 // @namespace    https://github.com/hawchou1995/mods-zh
-// @version      1.0.17
+// @version      1.0.18
 // @description  中文化 Thunderstore、Nexus Mods 与 mod.io 的界面元素：导航、按钮、筛选器、分类、语言、排序、下载区、面包屑、相对时间与日期。含可独立开关的广告净化与广告拦截检测兼容（不伪造 Premium、不改下载地址）。不翻译模组名称、作者、描述与评论。问题反馈：https://qingju.me/
 // @description:en  Localize Thunderstore, Nexus Mods and mod.io UI into Simplified Chinese. Includes separately switchable ad cleanup and adblock-detection compatibility (no fake Premium, no download URL changes, no speed promise). Mod names, authors and descriptions stay untranslated. Feedback: https://qingju.me/
 // @author       hawchou1995
@@ -35,7 +35,7 @@
 (function () {
     'use strict';
 
-    const VERSION = "1.0.17";
+    const VERSION = "1.0.18";
 
 /* =============================================================================
  * _registry.js —— 站点注册表
@@ -1713,6 +1713,86 @@ const NX_LANGUAGE_VOCAB = Object.freeze({
     'Chinese': '中文',
 });
 
+/* ---- 详情页侧栏标签徽标（tag chips）与标签建议弹层 ----
+ * 取证：https://www.nexusmods.com/helldivers2/mods/16741（2026-12-11，匿名可达）
+ *   <div class="sideitems side-tags"><ul class="tags"><li>
+ *     <a class="btn inline-flex" href="…/mods/?tags_yes[]=1039&tag=Replacer">
+ *       <svg class="icon icon-tag"></svg><span class="flex-label">Replacer</span></a>
+ * 这些值是**站方受控标签库**（tags_yes[] 的取值），不是作者自由填写的文本；
+ * 但同一个词也可能是模组名（真有一个叫 Replacer 的模组），所以只在这一层徽标里翻，
+ * 且必须带 tags_yes[] / tags_no[] 落点。词表只收有把握的常见标签，其余保持原文。 */
+const NX_TAG_CHIP_ZH = Object.freeze({
+    'Replacer': '替换',
+    'Models/Meshes': '模型/网格',
+    'Related to Movies/TV/Books/Other Games': '关联影视/书籍/其他游戏',
+    'Armour': '护甲',
+    'Weapons': '武器',
+    'Audio': '音频',
+    'Gameplay': '玩法',
+    'Visuals': '视觉',
+    'User Interface': '用户界面',
+    'Utilities': '实用工具',
+    'Miscellaneous': '杂项',
+    'Animations': '动画',
+    'Textures': '贴图',
+    'Models and Textures': '模型与贴图',
+    'Environment': '环境',
+    'Characters': '角色',
+    'Creatures': '生物',
+    'Items and Objects': '物品与物件',
+    'Quests': '任务',
+    'Maps': '地图',
+    'Vehicles': '载具',
+    'Weather and Lighting': '天气与光照',
+    'Patches': '补丁',
+    'Cheats': '作弊',
+    'Save Games': '存档',
+    'Player Home': '玩家住宅',
+    'Immersion': '沉浸感',
+    'Lore-Friendly': '贴合世界观',
+    'Balanced': '平衡',
+    'Quality of Life': '体验优化',
+});
+
+/* ---- 标签建议弹层（Suggest tags for this mod）的分组名 ----
+ * 未登录时弹层只有标题与「You must be logged in to edit tags」；登录后是站方标签库分组
+ * （Adult Content / Generative AI Usage / Attributes / Audio / Balance / Compatibility / Components…）。
+ * 分组名与标签同属站方受控词表，弹层外（模组名、描述、评论）不受影响。 */
+const NX_TAG_GROUP_ZH = Object.freeze({
+    'Adult Content': '成人内容',
+    'Generative AI Usage': '生成式 AI 使用情况',
+    'Attributes': '属性',
+    'Audio': '音频',
+    'Balance': '平衡',
+    'Compatibility': '兼容性',
+    'Components': '组件',
+    'Gameplay': '玩法',
+    'Graphics': '图形',
+    'Immersion': '沉浸感',
+    'Items and Objects': '物品与物件',
+    'Locations': '地点',
+    'Models and Textures': '模型与贴图',
+    'NPCs': 'NPC',
+    'Quests': '任务',
+    'Skills and Perks': '技能与专长',
+    'UI': '界面',
+    'Utilities': '实用工具',
+    'Weapons and Armour': '武器与护甲',
+    'Other': '其它',
+});
+
+/* ---- 建议标签弹层里的「全大写标签名 + 括号计数」形态（v1.0.18）----
+ * 登录后弹层按分组列出可建议的标签，实机形态（用户截图）：`BODY STIGMA (0)`、
+ * `MODELS/MESHES (99)`，行尾还有锁 / 加号图标（字体字形，ignore 已整族跳过）。
+ * 计数与图标一位不动；只有名字能在既有受控词表里找到（大小写不敏感）时才翻，
+ * 其余保留站方 / 作者原文。地图用大写键，避免与徽标层的小写混写冲突。 */
+const NX_TAG_UPPER_ZH = (() => {
+    const map = new Map();
+    for (const [en, zh] of Object.entries(NX_TAG_CHIP_ZH)) map.set(en.toUpperCase(), zh);
+    for (const [en, zh] of Object.entries(NX_TAG_GROUP_ZH)) map.set(en.toUpperCase(), zh);
+    return map;
+})();
+
 SITES.push({
     id: 'nexus',
     name: 'Nexus Mods',
@@ -1763,6 +1843,10 @@ SITES.push({
         '.ipsDataItem_lastPoster',
         '.ipsDataItem_lastPoster__title',
         'a.ipsDataItem_title[href*="/topic/"]',
+        /* 图标字体连字：<i class="material-icons">cloud_upload</i> / account_circle / close …
+         * 这些文本是被字体渲染成图标的**字形名**，翻了图标就变成一串汉字，
+         * 页头的上传/账户/关闭按钮全部走样。整族跳过（文本与 aria-label 都不碰）。 */
+        'i.material-icons', '[class*="material-icons"]', '[class*="material-symbols"]',
         'script', 'style', 'noscript',
     ].join(','),
 
@@ -2008,6 +2092,29 @@ SITES.push({
             'Terms of Service': '服务条款',
             'Privacy Policy': '隐私政策',
             'Kudos': '赞许',
+
+            /* ---- 2026-12 顶栏 / 账户菜单 / 通知面板补漏（实页 DOM，2026-12-11）----
+             * 旧版页头（rj-* 组件）与新版前端的账户菜单共用这一批文案。图标字体连字
+             * （cloud_upload / account_circle / close 之类）不在此列 —— 它们是字形名，
+             * 翻了图标就变成文字，站点 ignore 里已按 material-icons 整族跳过。 */
+            'Download App': '下载应用',
+            'My profile': '我的个人资料',
+            'My collections': '我的合集',
+            'My media': '我的媒体',
+            'My wallet': '我的钱包',
+            'Site preferences': '站点偏好设置',
+            'Download history': '下载历史',
+            'No unread notifications right now': '目前没有未读通知',
+            /* 下载状态（文件页 / 文件行；站方固定句，与模组内容无关） */
+            "You haven't downloaded this mod yet": '你还没有下载这个模组',
+            'You have downloaded this mod': '你已下载这个模组',
+            'You have to be logged in to download files': '你需要登录才能下载文件',
+            /* 站内 Premium 试用横幅（新版前端页头下方）：
+             *   <span class="font-semibold">Try Premium free</span> - unlock faster downloads & 1-click installs
+             *   <a class="nxm-button">Start free trial</a>
+             * 只翻文案，CTA 落点与按钮一个字节都不动。 */
+            '- unlock faster downloads & 1-click installs': '：解锁更快的下载速度与一键安装',
+            'Start free trial now': '立即免费试用',
         },
 
         /* ---------------- 首页 ---------------- */
@@ -3293,6 +3400,190 @@ SITES.push({
                 '[href*="users.nexusmods.com/register"][href*="premium="]',
             dict: { 'Start free trial': '免费试用' },
         },
+
+        /* ================= v1.0.18：2026-12 实页补漏 =================
+         * 取证页（全部为匿名可达的真实线上 DOM，2026-12-11）：
+         *   旧版详情页  https://www.nexusmods.com/helldivers2/mods/16741
+         *   统计标签页  …/mods/16741?tab=stats
+         *   文件标签页  …/mods/16741?tab=files
+         *   新版浏览页  https://www.nexusmods.com/games/helldivers2/mods（快速搜索弹层）
+         * 共同口径：只钉站方真实结构（id / data-e2eid / aria-label / 站方类名），
+         * 模组名、作者、描述正文、游戏名与自由标签一律不动。 */
+        {
+            /* ---- 账户菜单角色行 ----
+             *   <div class="user-profile-menu-content">…<div class="user-profile-menu-role">Member</div>
+             * Member 是站方角色名，但单词形态太普（用户名、正文都可能是），
+             * 所以只在账户菜单这一层容器里翻。 */
+            pages: 'all',
+            selector: 'div.user-profile-menu-content',
+            dict: { 'Member': '成员' },
+        },
+        {
+            /* ---- 面包屑（真实 DOM 2026-12-11，/helldivers2/mods/16741）----
+             *   <ul id="breadcrumb" class="clearfix mod-crumb">
+             *     <li><a href="/">Home</a></li>
+             *     <li><a href="/games/helldivers2">Helldivers 2</a></li>
+             *     <li><a href="/games/helldivers2/mods">Mods</a></li>
+             *     <li><a href="…/mods?categoryName=Armour">Armour</a></li>
+             *     <li>Bunny (The First Descendant)</li>          ← 末段是模组名，不是链接
+             * 面包屑整族落在 ignore 的 `[href*="/games/"]` 里，只靠 selector 够不着——
+             * 必须用 allow 放行这一层 a：分类名走 NX_CATEGORY_VOCAB，列表段是站方固定词
+             * Mods；游戏名不在任何词表里、末段模组名不是链接，两者逐字节原样。 */
+            pages: ['mod', 'browse', 'game', 'media', 'collection'],
+            selector: '#breadcrumb, ul.mod-crumb',
+            allow: '#breadcrumb a, ul.mod-crumb a',
+            dict: Object.assign({ 'Mods': '模组' }, NX_CATEGORY_VOCAB),
+        },
+        {
+            /* ---- 详情页侧栏标签徽标（<span class="flex-label">Replacer</span>）----
+             *   <div class="sideitems side-tags"><ul class="tags"><li>
+             *     <a class="btn inline-flex" href="…/mods/?tags_yes[]=1039&tag=Replacer">
+             *       <svg class="icon icon-tag"></svg><span class="flex-label">Replacer</span></a>
+             * 标签链接同样是 `/games/…` 落点（在 ignore 里），因此需要 allow；
+             * 只认带 tags_yes[] / tags_no[] 的链接，模组标题与描述正文里的同形单词不在这层结构里。 */
+            pages: ['mod'],
+            selector: '.side-tags a[href*="tags_yes[]"], .side-tags a[href*="tags_no[]"]',
+            allow: '.side-tags a[href*="tags_yes[]"], .side-tags a[href*="tags_no[]"]',
+            dict: NX_TAG_CHIP_ZH,
+        },
+        {
+            /* ---- 视频动作链接（真实 DOM 2026-12-11）----
+             *   <a href="…/helldivers2/videos/add"><div class="section-content">
+             *     <i class="material-icons">video_call</i><span>ADD A <strong>VIDEO</strong></span></div></a>
+             *   <a href="…/helldivers2/videos/add/">Link a new video</a>
+             *   <a data-nav-label="upload_video" href="…/videos/add">Upload video <i class="material-icons">…</i></a>
+             * 站点把 `a[href*="/videos/"]` 整族当 UGC 保护（ignore），因此这里用 allow 只放行
+             * 「上传/关联视频」这几个真实动作落点；ADD A <strong>VIDEO</strong> 由引擎的拆词规则
+             * 拼成「添加视频」，词表条目只负责整串的两种形态。 */
+            pages: ['mod'],
+            selector: 'a[href*="/videos/add"]',
+            allow: 'a[href*="/videos/add"]',
+            dict: {
+                'Upload video': '上传视频',
+                'Link a new video': '关联新视频',
+            },
+        },
+        {
+            /* ---- 标签建议弹层 ----
+             *   <div class="popup-mod-tagging popup"><h2>Suggest tags for this mod</h2>
+             *     <div class="info warning notice" id="error-box">… You must be logged in to edit tags
+             * 登录后同一容器里是站方标签分组；标题与分组都属站方受控词表。 */
+            pages: ['mod'],
+            selector: '.popup-mod-tagging',
+            dict: Object.assign({
+                'Suggest tags for this mod': '为此模组推荐标签',
+                'You must be logged in to edit tags': '你需要登录才能编辑标签',
+                /* v1.0.18：弹层里的四条标签状态图例（用户截图；未登录时站点不渲染这一层） */
+                'Tags confirmed by the author': '作者已确认的标签',
+                'Tags confirmed by users': '用户已确认的标签',
+                'Tags not confirmed yet': '尚未确认的标签',
+                'Tags rejected by the author': '作者已拒绝的标签',
+            }, NX_TAG_GROUP_ZH),
+            patterns: [
+                /* 建议标签行的「全大写标签名 + 括号计数」：`BODY STIGMA (0)`、`MODELS/MESHES (99)`。
+                 * 计数与行尾锁/加号图标一位不动；名字只有命中既有受控词表（大小写不敏感）才翻，
+                 * 未收录的（含作者自由标签）原样保留——整串是函数模式，不命中就是原文。 */
+                [/^(.+?)\s*\(\s*(\d+)\s*\)$/, (all, name, count) => {
+                    const zh = NX_TAG_UPPER_ZH.get(String(name).trim().toUpperCase());
+                    return zh ? zh + ' (' + count + ')' : all;
+                }],
+            ],
+        },
+        {
+            /* ---- 统计标签页的 HTML 层 ----
+             *   <div class="container tab-stats"><div class="tabbed-section">
+             *     <h2>Mod statistics</h2> … <div class="sortheading">DATA GROUPING:</div>
+             *     <a class="btn data-grouping">Auto / Daily / Weekly / Monthly</a>
+             * 图表内部是 SVG，见下一条规则。 */
+            pages: ['mod'],
+            selector: '.tab-stats',
+            dict: {
+                'Mod statistics': '模组统计',
+                'DATA GROUPING:': '数据分组：',
+                'Auto': '自动',
+                'Daily': '按日',
+                'Weekly': '按周',
+                'Monthly': '按月',
+                'Loading...': '加载中…',
+            },
+        },
+        {
+            /* ---- 统计图表里的 Highcharts SVG 文本（真实 DOM 2026-12-11）----
+             *   g.highcharts-range-selector-buttons > text   Zoom
+             *   g.highcharts-button            > text        1m / 3m / 6m / YTD / 1y / All
+             *   g.highcharts-range-label       > text        From / To
+             *   g.highcharts-range-input       > text        日期可见值（Sep 29, 2026）← 不翻
+             *   g.highcharts-legend-item       > text        Downloads / Endorsements / Page Views
+             *   text.highcharts-title                        Mod Download History
+             *   text.highcharts-axis-title                   Totals / Total Endorsements
+             * 只认这几类容器：坐标轴刻度（12. Oct、0…2800）、数据点标签、日期控件可见值
+             * 一律原样；缩放/范围选择的交互与 Highcharts 自己管的 SVG 结构一个字节都不动，
+             * 译文都比原文短，不会撑破按钮底框。 */
+            pages: ['mod'],
+            selector: 'g.highcharts-range-selector-buttons text, ' +
+                'g.highcharts-button text, ' +
+                'g.highcharts-range-label text, ' +
+                'g.highcharts-legend-item text, ' +
+                'text.highcharts-title, text.highcharts-axis-title',
+            dict: {
+                'Zoom': '缩放',
+                'From': '从',
+                'To': '至',
+                'Totals': '总计',
+                'Total Endorsements': '总认可数',
+                'Mod Download History': '模组下载历史',
+                'Downloads': '下载量',
+                'Endorsements': '认可数',
+                'Page Views': '浏览量',
+            },
+            patterns: [
+                [/^1m$/, '1月'],
+                [/^3m$/, '3月'],
+                [/^6m$/, '6月'],
+                [/^1y$/, '1年'],
+                [/^YTD$/, '年初'],
+                [/^All$/, '全部'],
+            ],
+        },
+        {
+            /* ---- 新版前端快速搜索弹层（真实 DOM 2026-12-11）----
+             * 锚点：<div role="dialog" aria-label="Search Nexus mods"> —— aria-label 是稳定字符串，
+             * 内部 headlessui 的 id 每次渲染都变，不能当锚点。
+             *   input#quick-search-keyword        placeholder "Search mods, games, collections, images & videos"
+             *   [data-testid="chip-filters"] button[data-e2eid^="filter-"] > span
+             *   section[aria-labelledby="overview-games"] > p        My games / Popular games
+             *   section[aria-labelledby="recent-searches"]           Recent Searches / Clear all
+             *   底部按键提示：Enter / Select、Esc / Close、箭头旁 Move
+             *   "Customise your " + <a>search preferences</a>
+             * 游戏名条目（Skyrim Special Edition 等）不在词库内，原样保留。 */
+            pages: 'all',
+            selector: '[aria-label="Search Nexus mods"]',
+            dict: {
+                'Search mods, games, collections, images & videos': '搜索模组、游戏、合集、图片和视频',
+                'Search games': '搜索游戏',
+                'Search keyword': '搜索关键词',
+                'All content': '全部内容',
+                'Games': '游戏',
+                'Mods': '模组',
+                'Collections': '合集',
+                'Images': '图片',
+                'Videos': '视频',
+                'Users': '用户',
+                'Recent Searches': '最近搜索',
+                'Clear all': '全部清除',
+                'My games': '我的游戏',
+                'Popular games': '热门游戏',
+                'Popular': '热门',
+                'Select': '选择',
+                'Move': '移动',
+                'Close': '关闭',
+                'Customise your': '自定义你的',
+                'search preferences': '搜索偏好',
+                'View all results': '查看全部结果',
+                'No results found': '未找到结果',
+                'Clear search': '清除搜索',
+            },
+        },
     ],
 });
 
@@ -3317,6 +3608,28 @@ SITES.push({
  *   tw-fixed / tw-bg-dark-3 / mod-util-scrollbar（还带 tw-z-22）。
  * 只取 role 与这三个稳定类，**不取 z-index 与主题色类**，换主题/层级时不至于失配。 */
 const MODIO_CHAT_DRAWER = 'div[role="menu"].tw-fixed.tw-bg-dark-3.mod-util-scrollbar';
+
+/* ---- 排序枚举（站方受控词表，v1.0.18）----
+ * 实机 2026-12-11（bsk，/g 与 /g/cyberpunk-2077/m）：
+ *   · 排序控件**不是原生 select**：`<button aria-label="Sort by Trending">Trending</button>` 打开一个
+ *     `div[role="dialog"][aria-modal="true"][aria-labelledby]` 菜单，标题 `<h2>Sort by</h2>`、
+ *     一个 `Close` 按钮、选项行 `<li><button class="tw-flex tw-items-center tw-justify-between
+ *     tw-w-full tw-px-6 tw-py-3">Trending</button></li>`（Trending / Recently added / Last updated /
+ *     Most popular / Most subscribers / Highest rated / Total mods / Alphabetical，全英文）。
+ *     点 "Most popular" 后 URL 变 `?_sort=-downloads_total`，触发器文案同步变 Most popular。
+ *   · 上线时间/我的库/平台是原生 `<select>`（label 已由本脚本的 select option 规则中文化，
+ *     `value` 仍是 Today / Last week …，选中后 URL 变 `?timespan=Today`）。
+ * 两套控件共用这一份译法，同一选项在任何控件里写法一致。 */
+const MODIO_SORT_ZH = Object.freeze({
+    'Trending': '热门趋势',
+    'Recently added': '最近添加',
+    'Last updated': '最后更新',
+    'Most popular': '最受欢迎',
+    'Most subscribers': '订阅最多',
+    'Highest rated': '评分最高',
+    'Total mods': '模组总数',
+    'Alphabetical': '按名称排序',
+});
 
 /* ---- 相对时间缩写与复合形态（v1.0.16）----
  * 实页取证见 docs/evidence/modio-v116-probe.md §5（headless Playwright 真实 DOM）：
@@ -3440,6 +3753,10 @@ SITES.push({
             'Add': '添加',
             'Log in': '登录',
             'Log In': '登录',
+            /* 游戏页工具栏的「Link account」（真实 DOM 2026-12-11，/g/cyberpunk-2077/m）：
+             *   <button class="… mod-btn-secondary …"><div…><span>Link account</span></div></button>
+             * 站点自己的中文界面没有本地化这条按钮；它落在筛选工具栏，不在卡片/UGC 区。 */
+            'Link account': '关联账户',
             'Manage your settings': '管理你的设置',
             'Essential Only': '仅必要项',
             'Allow All': '全部允许',
@@ -3755,15 +4072,44 @@ SITES.push({
                 'Last month': '最近一月',
                 'Last 3 months': '最近三个月',
                 'Last year': '最近一年',
-                'Trending': '热门趋势',
-                'Recently added': '最近添加',
-                'Last updated': '最后更新',
-                'Most popular': '最受欢迎',
-                'Most subscribers': '订阅最多',
-                'Highest rated': '评分最高',
-                'Total mods': '模组总数',
-                'Alphabetical': '按名称排序',
+                /* 排序枚举与自定义排序菜单共用同一份译法（v1.0.18，见文件头 MODIO_SORT_ZH） */
+                ...MODIO_SORT_ZH,
             },
+        },
+        {
+            /* ---- v1.0.18：自定义排序菜单的选项行（实机 2026-12-11，/g 与 /g/cyberpunk-2077/m）----
+             *   <div role="dialog" aria-modal="true" aria-labelledby="input114">
+             *     <li><button class="tw-flex tw-items-center tw-justify-between tw-w-full tw-px-6 tw-py-3">
+             *       Trending</button></li> …
+             * 只认这一层行按钮（选择器含完整类名串），标题/关闭按钮在下一个带 include 的规则里。
+             * 打开是纯客户端状态切换，没有 URL 之外的副作用；词表与原生 select 同源。 */
+            pages: ['games', 'game', 'mods', 'collection'],
+            selector: 'div[role="dialog"] button.tw-flex.tw-items-center.tw-justify-between.tw-w-full.tw-px-6.tw-py-3',
+            dict: MODIO_SORT_ZH,
+        },
+        {
+            /* ---- 同一菜单的标题与关闭按钮 ----
+             * 用 include 锚点（菜单里必须有归一化文本为 "Sort by" 的标题）定域，别的 dialog 不进来；
+             * 标题是 h2（站点 ignore 里有 h1-h3），因此 allow 只放行这一层 h2 与按钮。 */
+            pages: ['games', 'game', 'mods', 'collection'],
+            selector: 'div[role="dialog"]',
+            include: 'Sort by',
+            allow: 'div[role="dialog"] h2, div[role="dialog"] button',
+            dict: {
+                'Sort by': '排序依据',
+                'Close': '关闭',
+            },
+        },
+        {
+            /* ---- 排序触发器：可见的当前值 + 读屏标签 ----
+             *   <button aria-label="Sort by Recently added">Recently added</button>
+             * 可见文本按 MODIO_SORT_ZH 翻；aria-label 用函数模式只换尾部，未知取值原样保留。 */
+            pages: ['games', 'game', 'mods', 'collection'],
+            selector: 'button[aria-label^="Sort by" i]',
+            dict: MODIO_SORT_ZH,
+            patterns: [
+                [/^Sort by (.+)$/, (all, tail) => '排序依据：' + (MODIO_SORT_ZH[tail] || tail)],
+            ],
         },
         /* ============== v1.0.15 实机补采（https://mod.io/g/drg/m，独立干净 Chromium） ==============
          * 下面这一组规则全部来自实页 DOM（结构见 docs/evidence/modio-2026-12.md §10）：
@@ -3816,6 +4162,14 @@ SITES.push({
                 /* v1.0.16：实页第四组标题 Required（组序 Game Version / Approval Category / Type / Required，
                  * 见 docs/evidence/modio-v116-probe.md §1）。 */
                 'Required': '必需',
+                /* v1.0.18：游戏页的分类树（真实 DOM 2026-12-11，/g/cyberpunk-2077/m）用同一套
+                 * 折叠组外壳，组标题是游戏自己的顶级分类：Gameplay / Characters / Weapons /
+                 * Vehicles / Other。组名属站方受控分类词表，与下方 Type 枚举同译。 */
+                'Gameplay': '玩法',
+                'Characters': '角色',
+                'Weapons': '武器',
+                'Vehicles': '载具',
+                'Other': '其它',
             },
         },
         {
@@ -3855,6 +4209,61 @@ SITES.push({
                 /* v1.0.16：Type 组实页新增两项（计数同样是独立 span，见上一条注释） */
                 'Auto-Verified': '自动验证',
                 'Animation': '动画',
+                /* v1.0.18：游戏页分类树的**分类项**（真实 DOM 2026-12-11，/g/cyberpunk-2077/m）。
+                 * 结构与筛选面板同款：label.mod-button-transition > input + span（勾选框）+ span（名称）
+                 * + span.tw-ml-auto（计数，纯数字不参与）。名称是站方受控分类，不是社区自由标签；
+                 * 站点自己在中文界面下用的就是下面这套写法（取同一批词，保证两种语言下一致）。
+                 * 未收录的分类名保持原文——词表只收有实测证据的词。 */
+                'Combat': '战斗',
+                'Quickhacking': '快速破解',
+                'Cyberware': '义体',
+                'Mods and Attachments': '模组和插件',
+                'Other Gameplay': '其它玩法',
+                'Visual Effects and Graphics': '视觉效果和图形',
+                'Models and Textures': '模型和纹理',
+                'Lighting and Weather': '光照和天气',
+                'Character Customization': '人物自定义',
+                'Hair': '发型',
+                'Clothes': '服装',
+                'Faces': '面部',
+                'Cosmetic Cyberware': '外观义体',
+                'Eyes': '眼睛',
+                'Other Customization': '其它自定义',
+                'Handguns': '手枪',
+                'Two-Handed': '双手枪械',
+                'Melee': '近战',
+                'Other Weapons': '其它武器',
+                'Cars': '车辆',
+                'Bikes': '摩托车',
+                'New Content': '新内容',
+                'Cheats': '作弊',
+                'UI Panels': 'UI 面板',
+                'Immersion': '沉浸',
+                'Apartments and Locations': '公寓和位置',
+                'Photo Mode': '照片模式',
+                'Available on Console': '主机可用',
+                'Requires Phantom Liberty': '需要《往日之影》',
+                'Languages': '语言',
+                /* v1.0.18：同一棵分类树里其余实测项（站方中文界面原样，2026-12-11 抓取，
+                 * 依次为 Animations / Sound / Cyberpunk: Edgerunners / Show mature content
+                 * 与人物分类）。人物分类是**站方分类键**，不是作者内容；同名的模组标题落在
+                 * a[href*="/m/"] 与 h2/h3 的 UGC 保护里，本规则只认筛选面板 label 这一层。 */
+                'Animations': '动画',
+                'Sound': '声音',
+                'Cyberpunk: Edgerunners': '《赛博朋克：边缘行者》',
+                'Show mature content': '显示成人内容',
+                'Other Characters': '其他人物',
+                'Songbird': '百灵鸟',
+                'Johnny Silverhand': '强尼·银手',
+                'Judy Alvarez': '朱迪·阿尔瓦雷兹',
+                'Panam Palmer': '帕南·帕尔默',
+                'River Ward': '瑞弗·沃德',
+                'Kerry Eurodyne': '克里·欧罗迪恩',
+                'Goro Takemura': '竹村五郎',
+                'Rogue Amendiares': '罗格·阿曼迪亚斯',
+                'Jackie Welles': '杰克·威尔斯',
+                'Viktor Vektor': '维克多·维克托',
+                'Evelyn Parker': '艾芙琳·帕克',
             },
         },
         {
@@ -4400,6 +4809,15 @@ const State = {
     lastWritten: new WeakMap(),    // 文本节点 -> 本脚本最后写入的值（用于区分站点外写与自写）
     attrLastWritten: new WeakMap(), // 元素 -> { 属性名: 本脚本最后写入的值 }
     observer: null,
+    /* 开放 shadow root：站点的一体化组件（<mod-download-modal> 这类 web component）把按钮
+     * 文案画在自己的 shadow root 里，document 的 TreeWalker 看不到、document 级
+     * MutationObserver 也收不到。这里只登记**能读到**的 open root，每个 root 一条记录：
+     *   { ref: WeakRef<ShadowRoot>, obs: MutationObserver|null }
+     * 观察器与被观察的 root 互相强引用，所以裁剪必须**连观察器一起断开**——只清 WeakRef
+     * 会让 root 永远活着，弱引用也就永远裁不掉（v1.0.18 前的泄漏点，F1）。
+     * closed root 读不到，脚本也不去猜。 */
+    shadowRoots: [],
+    handleRecords: null,
     timer: 0,
     enabled: true,
     writing: false,
@@ -4682,6 +5100,26 @@ function lookupScoped(el, key, mayIgnore) {
     return null;
 }
 
+/* shadow 边界之上的宿主：el 若在开放 shadow root 里，ignore / SKIP_TAGS / contenteditable
+ * 的判定还必须沿 root.host 往上问一层 —— closest() 只在自己的树里找，穿不过边界。
+ * 这是「组件里能翻，但卡片/描述里的组件照样不翻」的唯一依据。 */
+function shadowHostIgnored(el) {
+    let node = el;
+    for (let guard = 0; node && guard < 32; guard++) {
+        let root = null;
+        try { root = node.getRootNode ? node.getRootNode() : null; } catch (e) { root = null; }
+        if (!root || root.nodeType !== 11 || !root.host) return false;
+        const host = root.host;
+        if (State.ignoreSelector && typeof host.closest === 'function') {
+            try { if (host.closest(State.ignoreSelector)) return true; } catch (e) { /* 非法选择器 */ }
+        }
+        if (host.isContentEditable) return true;
+        if (CONFIG.SKIP_TAGS.indexOf(host.tagName) !== -1) return true;
+        node = host;
+    }
+    return false;
+}
+
 function isIgnored(el) {
     if (!el) return true;
     if (State.ignoreSelector) {
@@ -4691,6 +5129,7 @@ function isIgnored(el) {
     }
     if (el.isContentEditable) return true;
     if (CONFIG.SKIP_TAGS.indexOf(el.tagName) !== -1) return true;
+    if (shadowHostIgnored(el)) return true;
     return false;
 }
 
@@ -4911,6 +5350,206 @@ function elementDescendants(root) {
         for (const el of root.querySelectorAll('*')) out.push(el);
     }
     return out;
+}
+
+/* ------------------------------------------------------------------ 开放 shadow DOM */
+
+/* root 之下（含 root 自己）所有**开放** shadow root。
+ * closed root 的 el.shadowRoot 是 null，读不到就不碰——脚本不改站点的封装语义。 */
+function shadowRootsUnder(root) {
+    const out = [];
+    if (!root) return out;
+    if (root.nodeType === 11 && root.host) out.push(root);
+    if (!root.querySelectorAll) return out;
+    let list = [];
+    try { list = root.querySelectorAll('*'); } catch (e) { list = []; }
+    for (const el of list) {
+        let sr = null;
+        try { sr = el.shadowRoot; } catch (e) { sr = null; }
+        if (sr) out.push(sr);
+    }
+    return out;
+}
+
+/* shadow root 的观察器与 document 级共用一个回调：节点在 shadow 树里，
+ * translateSubtree 只按节点自身判定，不需要知道树在哪。 */
+function observeShadowRoot(sr) {
+    if (!sr || !State.handleRecords) return null;
+    try {
+        const obs = new MutationObserver(State.handleRecords);
+        obs.observe(sr, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+            attributes: true,
+            attributeFilter: CONFIG.ATTRS,
+        });
+        return obs;
+    } catch (e) { return null; } /* 老引擎不支持 shadow root 观察：退化为下一批全量扫描 */
+}
+
+/* 同时观察的开放 root 上限。SPA 里组件会反复挂载/卸载，登记表必须有界：
+ * 超过上限时先淘汰**宿主已脱离文档**的记录，再从最旧的开始断开。 */
+const SHADOW_ROOT_LIMIT = 24;
+
+/* 一条登记是否还值得留着：root 没被回收，且它的宿主仍在文档里。
+ * `host.isConnected` 是父会话复核补的一层——只靠 WeakRef 的话，组件被摘掉后
+ * 观察器仍挂在它身上，直到 GC 才可能释放；文档里已经不显示的 root 没有继续翻译的意义。 */
+function shadowRecordRoot(rec) {
+    const sr = rec.ref.deref();
+    if (!sr) return null;
+    const host = sr.host;
+    if (host && host.isConnected === false) return null;   // 宿主已卸载：断开观察器并丢弃
+    return sr;
+}
+
+/* 裁剪登记表：**失效的 root 连观察器一起断开**再丢记录。
+ * 这是 F1 的修正点——观察器强引用被观察的 root，只过滤 WeakRef 的话 root 会被观察器钉住，
+ * 永远不回收，观察器数组也就只增不减。 */
+function pruneShadowRoots() {
+    if (!State.shadowRoots.length) return;
+    const alive = [];
+    for (const rec of State.shadowRoots) {
+        if (shadowRecordRoot(rec)) { alive.push(rec); continue; }
+        if (rec.obs) { try { rec.obs.disconnect(); } catch (e) { /* 已断开 */ } }
+        rec.obs = null;
+    }
+    while (alive.length > SHADOW_ROOT_LIMIT) {
+        const rec = alive.shift();
+        if (rec.obs) { try { rec.obs.disconnect(); } catch (e) { /* 已断开 */ } }
+        rec.obs = null;
+    }
+    State.shadowRoots = alive;
+}
+
+/* 登记 + 扫描一个 shadow root。同一 root 只登记一次（按 WeakRef 去重）。 */
+function trackShadowRoot(sr) {
+    if (!sr) return;
+    pruneShadowRoots();
+    for (const rec of State.shadowRoots) if (rec.ref.deref() === sr) return;
+    State.shadowRoots.push({ ref: new WeakRef(sr), obs: observeShadowRoot(sr) });
+    if (State.shadowRoots.length > SHADOW_ROOT_LIMIT) pruneShadowRoots();
+}
+
+function scanShadowRoot(sr) {
+    if (!sr || !sr.ownerDocument) return;
+    const walker = sr.ownerDocument.createTreeWalker(sr, 4 /* SHOW_TEXT */, null);
+    let node = walker.nextNode();
+    while (node) {
+        translateTextNode(node);
+        node = walker.nextNode();
+    }
+    const sel = CONFIG.ATTRS.map(a => '[' + a + ']').join(',');
+    let els = [];
+    try { els = sr.querySelectorAll(sel); } catch (e) { els = []; }
+    for (const el of els) translateAttributes(el);
+    translateSplitNavAction(sr);
+}
+
+/* 站点导航里「大写动词 + <strong> 名词」被拆成两个文本节点的动作标签：
+ *   <a href="…"><div class="section-content"><i class="material-icons">cloud_upload</i>
+ *     <span>UPLOAD A <strong>MOD</strong></span></div></a>
+ * 逐节点翻译只能看到 "UPLOAD A"，整串永远拼不出来。判定全部按**结构**做，不按文本泛扫
+ * （F2：上轮版本直接扫全站 span，作者正文里偶发的同形句子会被改）：
+ *   ① span 唯一子元素是 <strong>，动词节点归一化后是全大写 UPLOAD A / UPLOAD AN / ADD A，
+ *      strong 文本是 MOD / IMAGE / VIDEO 三者之一；
+ *   ② span 必须落在 <a href> 里，且该链接的可见文案（剔除图标字形文本后）就等于这句动作标签；
+ *   ③ 链接还必须落在已经取证的范围内：站方页头/导航地标、带 .section-content 的组件宿主、
+ *      或已确认的上传/视频动作落点。
+ * 中文语序直接黏合：「上传模组」而不是「上传 模组」。 */
+const SPLIT_ACTION_VERBS = { 'UPLOAD A': '上传', 'UPLOAD AN': '上传', 'ADD A': '添加' };
+const SPLIT_ACTION_NOUNS = { 'MOD': '模组', 'IMAGE': '图片', 'VIDEO': '视频' };
+
+/* 锚点的可见文案（**去掉图标字形的连字文本**）：真实结构里
+ *   <a href="…"><i class="material-icons">cloud_upload</i><span>UPLOAD A <strong>MOD</strong></span></a>
+ * 的 textContent 是 "cloud_uploadUPLOAD A MOD"，与 span 的文本永远不相等，
+ * 因此按「文本节点逐个收集、跳过图标元素」比对。 */
+function anchorLabelText(anchor) {
+    let out = '';
+    let walker = null;
+    try { walker = anchor.ownerDocument.createTreeWalker(anchor, 4 /* SHOW_TEXT */, null); } catch (e) { return ''; }
+    let n = walker.nextNode();
+    while (n) {
+        const parent = n.parentElement;
+        let icon = null;
+        try { icon = parent && parent.closest('i, [class*="material-icons"], [class*="material-symbols"]'); } catch (e) { icon = null; }
+        if (!icon) out += n.nodeValue || '';
+        n = walker.nextNode();
+    }
+    return normalize(out);
+}
+
+/* 已确认的动作落点（站方固定目标，不靠文案）：站方页头的上传入口、模组视频添加 */
+const SPLIT_ACTION_HREF = /^(?:https?:\/\/next\.nexusmods\.com(?:[/:?#]|$))|\/upload(?:\/|$|[?#])|\/videos\/add(?:\/|$|[?#])/i;
+
+function splitActionAnchor(span) {
+    let anchor = null;
+    try { anchor = span.closest('a[href]'); } catch (e) { anchor = null; }
+    if (!anchor) return null;
+    /* 范围：只认三处已取证的容器——站方页头/导航地标、带 .section-content 的组件宿主、
+     * 已确认的上传/视频动作落点。别处的 span 即便长成同一形状也不进这条通道。 */
+    let inScope = false;
+    try { inScope = !!anchor.closest('nav, header, [role="navigation"], [role="banner"], [data-nav-group]'); } catch (e) { inScope = false; }
+    if (!inScope) { try { inScope = !!anchor.querySelector('.section-content'); } catch (e) { inScope = false; } }
+    if (!inScope) inScope = SPLIT_ACTION_HREF.test(anchor.getAttribute('href') || '');
+    if (!inScope) return null;
+    /* 链接里不能再夹别的话：比对的是「剔除图标字形后的可见文案」，不是 raw textContent
+     * （图标连字 cloud_upload 本身就在 textContent 里，等 raw 相等永远不会命中）。 */
+    if (anchorLabelText(anchor) !== normalize(span.textContent || '')) return null;
+    return anchor;
+}
+
+function writeSplitActionNode(node, value) {
+    const raw = node.nodeValue || '';
+    if (raw === value) return false;
+    if (!State.originals.has(node)) State.originals.set(node, raw);
+    State.writing = true;
+    node.nodeValue = value;
+    State.writing = false;
+    State.lastWritten.set(node, value);
+    State.stats.nodes++;
+    return true;
+}
+
+function translateSplitNavAction(root) {
+    if (!root || !root.querySelectorAll) return;
+    let spans = [];
+    try { spans = root.querySelectorAll('span'); } catch (e) { return; }
+    let allowSel = '';
+    try { allowSel = scopedAllowSelector(); } catch (e) { allowSel = ''; }
+    for (const span of spans) {
+        if (span.children.length !== 1) continue;
+        const strong = span.children[0];
+        if (!strong || strong.tagName !== 'STRONG') continue;
+        const nounKey = normalize(strong.textContent || '');
+        const noun = SPLIT_ACTION_NOUNS[nounKey];
+        if (!noun) continue;
+        let verbNode = null;
+        for (const child of span.childNodes) {
+            if (child.nodeType === 3 && normalize(child.nodeValue || '')) { verbNode = child; break; }
+        }
+        if (!verbNode) continue;
+        const verb = SPLIT_ACTION_VERBS[normalize(verbNode.nodeValue || '')];
+        if (!verb) continue;
+        if (!splitActionAnchor(span)) continue;
+        /* 硬 UGC 永远优先：作者正文里的同形结构一律不动 */
+        if (siteHardUgcHit(span) || siteHardUgcHit(strong)) continue;
+        /* 站点把动作链接整族放进 ignore（Nexus 的 a[href*="/videos/"]）时，
+         * 只有被某条 scoped 规则 allow 精确点名才翻——与引擎其余通道同一口径。 */
+        if (isIgnored(span)) {
+            let allowed = false;
+            if (allowSel) { try { allowed = !!span.closest(allowSel); } catch (e) { allowed = false; } }
+            if (!allowed) continue;
+        }
+        const rawVerb = verbNode.nodeValue || '';
+        const lead = rawVerb.match(/^\s*/)[0];
+        writeSplitActionNode(verbNode, lead + verb);
+        const nounNode = strong.firstChild;
+        if (nounNode && nounNode.nodeType === 3 && normalize(nounNode.nodeValue || '') === nounKey) {
+            const rawNoun = nounNode.nodeValue || '';
+            writeSplitActionNode(nounNode, noun + rawNoun.match(/\s*$/)[0]);
+        }
+    }
 }
 
 function translateSplitResultCounter(root) {
@@ -5167,6 +5806,16 @@ function scanRoot(root) {
     translateSplitPackageListingSummary(root);
     translateSplitOtherModsCounter(root);
     translateSplitCopyrightFootnote(root);
+    translateSplitNavAction(root);
+
+    /* 开放 shadow root：组件自己的树 document 看不到，这里单独走一遍。
+     * 先按 host.isConnected 回收已卸载宿主（否则摘掉的组件永远留在登记表里），
+     * 再登记/扫描；一次只走一遍，不给通用引擎加第二条扫描路径。 */
+    pruneShadowRoots();
+    for (const sr of shadowRootsUnder(root)) {
+        trackShadowRoot(sr);
+        scanShadowRoot(sr);
+    }
 
     if (root.querySelectorAll) {
         const sel = CONFIG.ATTRS.map(a => '[' + a + ']').join(',');
@@ -5205,6 +5854,12 @@ function schedule() {
         State.timer = 0;
         if (!State.enabled) return;
         scanRoot(document.body);
+        /* 已知的开放 shadow root 也补一遍：组件在 body 扫描之后才挂树时，
+         * document 级观察器只看得到宿主元素，看不到它内部的改动。 */
+        if (State.shadowRoots.length) {
+            pruneShadowRoots();
+            for (const rec of State.shadowRoots) scanShadowRoot(rec.ref.deref());
+        }
     }, CONFIG.DEBOUNCE);
 }
 
@@ -5264,7 +5919,9 @@ function translateContext(el) {
 
 function startObserver() {
     if (State.observer) return;
-    State.observer = new MutationObserver((records) => {
+    /* 回调抽成具名函数：document 级与各开放 shadow root 共用同一套处理逻辑。
+     * shadow 里的节点带着自己的树，translateSubtree 只看节点本身，不需要知道来源。 */
+    State.handleRecords = (records) => {
         if (!State.enabled) return;
         const nodes = [];
         const attrs = [];
@@ -5300,7 +5957,8 @@ function startObserver() {
         }
         /* Very large batches (whole-tree swaps) get one debounced full pass as a safety net. */
         if (nodes.length > 240) schedule();
-    });
+    };
+    State.observer = new MutationObserver(State.handleRecords);
     try {
         // document level: at document-start body does not exist yet, but html/head/body insertions are seen
         State.observer.observe(document, {
@@ -5329,16 +5987,25 @@ function startObserver() {
 
 function stopObserver() {
     if (State.observer) { State.observer.disconnect(); State.observer = null; }
+    /* shadow 观察器逐条断开：登记表与观察器必须一起清，否则 root 被观察器钉住不回收 */
+    for (const rec of State.shadowRoots) {
+        if (!rec.obs) continue;
+        try { rec.obs.disconnect(); } catch (e) { /* 已断开 */ }
+        rec.obs = null;
+    }
+    State.shadowRoots.length = 0;
     if (State.timer) { clearTimeout(State.timer); State.timer = 0; }
 }
 
 /* ------------------------------------------------------------------ 开关 */
 
-function restoreAll() {
-    // 文本节点：只回写"本脚本最后写入、且之后没被站点改写"的节点。
-    // 当前值与 lastWritten 不一致 ⇒ 站点（含关闭期间）已经改写，以站点当前值为准，
-    // 把原文更新为它并跳过回写，避免关闭操作复活过期内容。
-    const walker = document.createTreeWalker(document.body, 4, null);
+/* 还原一棵树（document.body 或某个开放 shadow root）。
+ * 文本节点：只回写「本脚本最后写入、且之后没被站点改写」的节点。
+ * 当前值与 lastWritten 不一致 ⇒ 站点（含关闭期间）已经改写，以站点当前值为准，
+ * 把原文更新为它并跳过回写，避免关闭操作复活过期内容。 */
+function restoreTree(root) {
+    if (!root || !root.ownerDocument) return;
+    const walker = root.ownerDocument.createTreeWalker(root, 4, null);
     let n = walker.nextNode();
     while (n) {
         const written = State.lastWritten.get(n);
@@ -5355,8 +6022,9 @@ function restoreAll() {
     }
     // 属性：逐元素逐属性还原，placeholder / aria-label / title 各自独立。
     // 只处理本脚本写过的属性；站点在关闭期间移除的不要复活，改写的以当前值为准。
+    if (!root.querySelectorAll) return;
     const attrSelector = CONFIG.ATTRS.map(a => '[' + a + ']').join(',');
-    for (const el of document.querySelectorAll(attrSelector)) {
+    for (const el of root.querySelectorAll(attrSelector)) {
         const record = State.attrOriginals.get(el);
         const written = State.attrLastWritten.get(el);
         if (!record || !written) continue;
@@ -5370,14 +6038,36 @@ function restoreAll() {
     }
 }
 
+function restoreAll() {
+    restoreTree(document.body);
+    /* 开放 shadow root 里的写入同样要逐字还原（<mod-download-modal> 的按钮文案等）。
+     * 两路取并集：登记表（含上限淘汰后仍挂着的那些由 DOM 现况补回来）——淘汰只是不再观察，
+     * 不代表它从文档上消失了；只在文档上的 root 必须照样还原，否则关开关会留下中文残影。 */
+    pruneShadowRoots();
+    const done = new Set();
+    const roots = [];
+    for (const rec of State.shadowRoots) {
+        const sr = rec.ref.deref();
+        if (sr && !done.has(sr)) { done.add(sr); roots.push(sr); }
+    }
+    let live = [];
+    try { live = shadowRootsUnder(document.body); } catch (e) { live = []; }
+    for (const sr of live) {
+        if (sr && !done.has(sr)) { done.add(sr); roots.push(sr); }
+    }
+    for (const sr of roots) restoreTree(sr);
+}
+
 function setEnabled(on) {
     State.enabled = !!on;
     if (State.enabled) {
         scanRoot(document.body);
         startObserver();
     } else {
-        stopObserver();
+        /* 先还原再停观察器：shadow root 的登记表在 stopObserver 里清空，
+         * 反过来会让组件里的译文（Manual 等）关不掉。 */
         restoreAll();
+        stopObserver();
     }
     return State.enabled;
 }
@@ -5437,6 +6127,14 @@ const API = {
     get page() { return State.page; },
     get stats() { return { nodes: State.stats.nodes, attrs: State.stats.attrs }; },
     get enabled() { return State.enabled; },
+    /* 调试出口：开放 shadow root 的登记数与实际挂着观察器的条数。
+     * 两者都应有界（≤ SHADOW_ROOT_LIMIT），组件反复挂载后不再增长。 */
+    get shadow() {
+        return {
+            roots: State.shadowRoots.length,
+            observers: State.shadowRoots.filter(rec => rec.obs).length,
+        };
+    },
     entries() { return State.dict.size; },
     setEnabled,
     rescan: () => scanRoot(document.body),
@@ -7725,6 +8423,235 @@ function cleanupCss(site) {
     return lines.join('\n');
 }
 
+/* ------------------------------------------------------------------ 反拦截弹窗（原生关闭） */
+
+/* 用户口径（v1.0.18）：只关「Disable your Adblocker and double your download speed」这一个
+ * 视觉弹窗，而且必须走**它自己的关闭动作**（原生 ×）。旧做法把容器压成 display:none 之后，
+ * 站点同时挂上的遮罩与 body 滚动锁还留着，页面滚不动。
+ *
+ * 审查 F3 之后的收紧口径（宁可不动，也不猜）：
+ *   ① 只认**站方 modal 外壳**：role="dialog" / <dialog> / aria-modal="true" / 类名含
+ *      modal|dialog|popup / 站方 data-e2eid 或 id 带 adblock。作者描述、正文段落里
+ *      无论是否出现这句文案都不进候选——**正文子串一律不认**。
+ *   ② 判定用**标题全文相等**：外壳里所有 h1-h6 / [role="heading"] 的文本按 DOM 顺序拼起来，
+ *      归一化后与站方整句逐字相等（标题被拆成多行 / 多个节点也成立），不做 includes。
+ *   ③ 关闭控件必须是**该外壳内部**唯一一个可见的原生关闭控件。0 个或 >1 个都算歧义，
+ *      直接退出（不猜哪一个）。
+ *   ④ 永不代点「Allow ads」、购买、会员、试用一类动作（文案与落点双重排除）。
+ *   ⑤ 关闭后**不改 html/body 的 overflow / position**：遮罩与滚动锁必须由站方自己的关闭流程
+ *      解除；本模块没有「这层锁属于这个弹窗」的证据就不动它。
+ *   ⑥ 焦点只在「关闭前焦点在弹窗之外、且节点仍挂在文档上」时还原，永不把焦点送回弹窗内部。
+ *   ⑦ 找不到唯一关闭控件时**什么都不做**：不打标记、不隐藏、不解锁，留给用户自己点。
+ * 弹窗每次重新挂出都是新节点，因此会再关一次（按节点记录，不按文案去重）。 */
+const NX_ADBLOCK_NOTICE_TEXT = 'Disable your Adblocker and double your download speed';
+const NX_ADBLOCK_NOTICE_NORM = NX_ADBLOCK_NOTICE_TEXT
+    .replace(/[’']/g, "'").replace(/\s+/g, ' ').trim().toLowerCase();
+const NX_ADBLOCK_SHELL_SELECTOR = [
+    '[role="dialog"]',
+    'dialog',
+    '[aria-modal="true"]',
+    '[class*="modal" i]',
+    '[class*="dialog" i]',
+    '[class*="popup" i]',
+    '[data-e2eid*="adblock" i]',
+    '[id*="adBlock" i]',
+    '[id*="adblock" i]',
+].join(',');
+const NX_ADBLOCK_HEADING_SELECTOR = 'h1, h2, h3, h4, h5, h6, [role="heading"]';
+const NX_ADBLOCK_ACTION_DENY = /(allow|ads?\b|advert|buy|purchase|premium|trial|upgrade|subscribe|donate)/i;
+const NX_ADBLOCK_CLOSE_SELECTOR = [
+    'button[aria-label*="close" i]',
+    'button[title*="close" i]',
+    '[data-e2eid*="close" i]',
+    'button[class*="close" i]',
+    'button[class*="dismiss" i]',
+].join(',');
+/* 关闭词的整词表（英/中）：引擎会把 `aria-label="Close"` 翻成「关闭」，
+ * 站点上也有直接写「关闭」的按钮，还有只靠 `<i class="material-icons">close</i>` 字形表达的 X。
+ * 因此判定不能只看英文子串——三路都认，且必须是**整词相等**，不做子串匹配。 */
+const NX_ADBLOCK_CLOSE_WORDS = /^(?:close|dismiss|关闭|关闭弹窗|关闭对话框|关闭窗口|×|✕|x)$/i;
+
+/* 标题全文：外壳内所有标题节点的文本按 DOM 顺序拼接（标题被拆行也成立）。 */
+function nxShellHeadingText(shell) {
+    if (!shell || !shell.querySelectorAll) return '';
+    let nodes = [];
+    try { nodes = shell.querySelectorAll(NX_ADBLOCK_HEADING_SELECTOR); } catch (e) { nodes = []; }
+    let text = '';
+    for (const n of nodes) text += ' ' + (n.textContent || '');
+    return text.replace(/[’']/g, "'").replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+/* 可见性判定（F3 收尾）：优先用**可靠的 computed style + 祖先隐藏 + disabled**，
+ * 只有在文档确实有布局（真实浏览器）时才用零尺寸判空；jsdom 这类没有布局的环境
+ * （<body> 的 boundingRect 恒为 0×0）退回纯样式/属性判定，保证测试能力不丢。 */
+function nxHasLayout() {
+    const body = document.body;
+    if (!body || typeof body.getBoundingClientRect !== 'function') return false;
+    let r = null;
+    try { r = body.getBoundingClientRect(); } catch (e) { r = null; }
+    return !!(r && (r.width || r.height));
+}
+
+function nxLooksShown(el, shell) {
+    let node = el;
+    while (node && node !== shell.parentElement) {
+        if (node.nodeType === 1) {
+            if (node.hasAttribute && node.hasAttribute('hidden')) return false;
+            if (node.getAttribute && node.getAttribute('aria-hidden') === 'true') return false;
+            const view = node.ownerDocument && node.ownerDocument.defaultView;
+            let cs = null;
+            try { cs = view && view.getComputedStyle ? view.getComputedStyle(node) : null; } catch (e) { cs = null; }
+            if (cs) {
+                if (/^none$/i.test(String(cs.display || ''))) return false;
+                if (/^(hidden|collapse)$/i.test(String(cs.visibility || ''))) return false;
+                if (String(cs.opacity || '1') === '0') return false;
+                if (/^none$/i.test(String(cs.pointerEvents || ''))) return false;
+            }
+        }
+        node = node.parentElement;
+    }
+    if (el.disabled === true) return false;
+    if (el.getAttribute && el.getAttribute('aria-disabled') === 'true') return false;
+    if (nxHasLayout() && typeof el.getClientRects === 'function') {
+        let rects = null;
+        try { rects = el.getClientRects(); } catch (e) { rects = null; }
+        if (!rects || !rects.length) return false;          // 真实布局下确实不占位
+    }
+    return true;                                           // 无布局信息（jsdom）：样式层面没被隐藏就放行
+}
+
+/* 候选外壳：标题全文相等的 modal 外壳；嵌套时只留最外层（内层同样命中的不算第二个候选）。 */
+function nxAdblockShells() {
+    let found = [];
+    try { found = document.querySelectorAll(NX_ADBLOCK_SHELL_SELECTOR); } catch (e) { return []; }
+    const list = [];
+    for (const el of found) {
+        if (nxShellHeadingText(el) !== NX_ADBLOCK_NOTICE_NORM) continue;
+        if (cleanupInHardUgc(el)) continue;                // 作者正文 / 描述里的同形结构不进
+        list.push(el);
+    }
+    return list.filter(el => !list.some(other => other !== el && other.contains(el)));
+}
+
+/* 候选必须是**真实可用的关闭控件**（主审收口，窄口径）：
+ *   · 元素必须是 `<button>` 或 `role="button"`；站点也有拿 `<a>` 当关闭按钮的，见下一条；
+ *   · `<a>` 只允许**没有 href 属性**或**明确的 `#`**（`href=""` 会重载页面，同样算真实跳转）；
+ *     会员、购买、注册、站外落点一并排除，落点属性一个字节也不改；
+ *   · 位于**真实跳转锚点内**的控件（`role="button"` 放在 `<a href>` 里）同样排除；
+ *   · 表单关联按钮：用 DOM 归一的 `ctl.form`（覆盖 `<button form="id">`）判定，
+ *     只允许 `ctl.type === 'button'`——`ctl.type` 已经把「缺省 / 无效 type」归成 `submit`，
+ *     所以 `type="foo"` 这类无效值也不会被当成安全按钮；无表单关联时只排显式 `type="submit"`；
+ *   · `:disabled`（含 `<fieldset disabled>` 继承）与 `aria-disabled="true"` 排除。 */
+function nxCloseControlUsable(ctl) {
+    if (!ctl || ctl.nodeType !== 1) return false;
+    const tag = String(ctl.tagName || '').toUpperCase();
+    let role = '';
+    try { role = String(ctl.getAttribute('role') || '').toLowerCase(); } catch (e) { role = ''; }
+    if (tag === 'A') {
+        let has = false;
+        let href = '';
+        try {
+            has = ctl.hasAttribute('href');
+            href = String(ctl.getAttribute('href') || '').trim();
+        } catch (e) { has = false; href = ''; }
+        if (has && href !== '#') return false;            // 含 href=""（重载页面）与一切真实跳转
+    } else if (tag !== 'BUTTON' && role !== 'button') {
+        return false;                                     // 光有 aria-label / title / close 类名不算控件
+    }
+    /* 控件本身位于真实跳转锚点内：不点 */
+    let anchor = null;
+    try { anchor = ctl.closest('a[href]'); } catch (e) { anchor = null; }
+    if (anchor) {
+        let href = '';
+        try { href = String(anchor.getAttribute('href') || '').trim(); } catch (e) { href = ''; }
+        if (href !== '#') return false;
+    }
+    if (tag === 'BUTTON') {
+        let form = null;
+        try { form = ctl.form; } catch (e) { form = null; }   // 含 form="id" 关联；不是 closest('form')
+        if (form) {
+            if (String(ctl.type || '').toLowerCase() !== 'button') return false;
+        } else {
+            let rawType = '';
+            try { rawType = String(ctl.getAttribute('type') || '').toLowerCase(); } catch (e) { rawType = ''; }
+            if (rawType === 'submit') return false;           // 无表单关联：只排显式 submit
+        }
+    }
+    let disabled = false;
+    try { disabled = typeof ctl.matches === 'function' && ctl.matches(':disabled'); } catch (e) { disabled = false; }
+    if (disabled || ctl.disabled === true) return false;      // :disabled 覆盖 fieldset 继承
+    let ariaDisabled = '';
+    try { ariaDisabled = String(ctl.getAttribute('aria-disabled') || '').toLowerCase(); } catch (e) { ariaDisabled = ''; }
+    if (ariaDisabled === 'true') return false;
+    return true;
+}
+
+/* 外壳内部的唯一可见原生关闭控件；0 个或 >1 个都返回 null（歧义：退出）。
+ * 候选三路：① 结构选择器（类名 / data-e2eid / 英文 aria-label）② 可见文案、aria-label、
+ * title 是关闭整词（中英双态，覆盖被引擎翻译成「关闭」之后的状态）③ 图标字形 text 就是 close。
+ * 缺了 ②③ 的话，引擎一旦先把 aria-label 翻成中文，这一轮之后再也匹配不到控件——
+ * 这正是「先渲染标题、后插按钮」时永远关不掉的原因。三路之后还要过 nxCloseControlUsable：
+ * 只有真按钮 / role=button（或无跳转的关闭锚点）才算候选。 */
+function nxAdblockCloseControl(shell) {
+    let pool = [];
+    try {
+        pool = shell.querySelectorAll('button, [role="button"], [aria-label], [title], [class*="close" i], [class*="dismiss" i]');
+    } catch (e) { return null; }
+    const ok = [];
+    for (const ctl of pool) {
+        let structural = false;
+        try { structural = ctl.matches(NX_ADBLOCK_CLOSE_SELECTOR); } catch (e) { structural = false; }
+        const labels = [
+            nxCleanText(ctl),
+            ctl.getAttribute('aria-label') || '',
+            ctl.getAttribute('title') || '',
+        ].map(s => String(s).replace(/\s+/g, ' ').trim()).filter(Boolean);
+        let glyph = '';
+        try {
+            const icon = ctl.querySelector('i, [class*="material-icons"], [class*="material-symbols"]');
+            glyph = icon ? String(icon.textContent || '').trim() : '';
+        } catch (e) { glyph = ''; }
+        const worded = labels.some(l => NX_ADBLOCK_CLOSE_WORDS.test(l)) ||
+            NX_ADBLOCK_CLOSE_WORDS.test(glyph);
+        if (!structural && !worded) continue;
+        if (!nxCloseControlUsable(ctl)) continue;                        // 真按钮/role=button、无跳转、非 submit、非 disabled
+        if (!nxLooksShown(ctl, shell)) continue;
+        if (labels.some(l => NX_ADBLOCK_ACTION_DENY.test(l))) continue;   // 放行广告 / 购买一律不点
+        if (ok.indexOf(ctl) === -1) ok.push(ctl);
+    }
+    return ok.length === 1 ? ok[0] : null;
+}
+
+function nxDismissAdblockNotices() {
+    if (!CleanupState.enabled) return 0;
+    if (!CleanupState.site || CleanupState.site.id !== 'nexus') return 0;
+    /* 窗口已卸载（pagehide / 测试里 window.close 之后）：观察器回调可能再跑一次 */
+    let doc = null;
+    try { doc = typeof document !== 'undefined' ? document : null; } catch (e) { doc = null; }
+    if (!doc || !doc.body) return 0;
+    const shells = nxAdblockShells();
+    if (shells.length !== 1) return 0;                      // 0 个或 >1 个：不猜
+    const shell = shells[0];
+    if (CleanupState.dismissed.has(shell)) return 0;
+    const closer = nxAdblockCloseControl(shell);
+    if (!closer) {
+        /* 找不到唯一关闭控件（0 个或 >1 个候选）：**不动作、也不记账**。
+         * 站点常常先渲染标题、稍后才把关闭按钮插进来，或者把控件分两批挂载——
+         * 一旦在这里写进 dismissed，同一个 shell 之后长出按钮也永远不会复查。
+         * 因此只有「真的点到了」才记账（下面一行），其余情况留给下一批 DOM 变化复核。 */
+        return 0;
+    }
+    const active = doc.activeElement;
+    const focusInside = !!(active && shell.contains(active));
+    try { closer.click(); } catch (e) { return 0; }
+    CleanupState.dismissed.add(shell);
+    /* 焦点还原：只在「原本焦点在弹窗之外」且节点仍在文档上时做；永不送回弹窗内部。 */
+    if (!focusInside && active && active !== doc.body && doc.contains(active)) {
+        try { active.focus({ preventScroll: true }); } catch (e) { try { active.focus(); } catch (e2) { /* ignore */ } }
+    }
+    return 1;
+}
+
 /* ------------------------------------------------------------------ 广告净化 */
 
 const CleanupState = {
@@ -7734,6 +8661,7 @@ const CleanupState = {
     observer: null,
     style: null,
     touched: [],            // [{ el, attr, value }]：本模块写过、关闭时要还原的属性
+    dismissed: new WeakSet(), // 已处理过的反拦截提示节点（同一节点只关一次，不无限点）
     status: { ads: 'idle', reason: '' },
 };
 
@@ -7802,8 +8730,14 @@ function cleanupApply() {
     }
     cleanupInjectedStyle();
     const n = cleanupMarkNodes();
+    /* 反拦截弹窗单独走「原生关闭」，不并入 CSS 隐藏（见 nxDismissAdblockNotices 的边界说明） */
+    const dismissed = nxDismissAdblockNotices();
     CleanupState.applied = true;
-    CleanupState.status = { ads: 'on', reason: '已注入样式，标记 ' + n + ' 个广告位' };
+    CleanupState.status = {
+        ads: 'on',
+        reason: '已注入样式，标记 ' + n + ' 个广告位' +
+            (dismissed ? '，关闭 ' + dismissed + ' 个反拦截弹窗' : ''),
+    };
     return CleanupState.status;
 }
 
@@ -7834,6 +8768,8 @@ function cleanupStartObserver() {
         if (!CleanupState.enabled) return;
         // 广告位由 React 动态挂载：补打标记；站点重写 head 时把样式表补回
         cleanupMarkNodes();
+        // 反拦截弹窗若在站点脚本之后才挂出，这里补一次原生关闭
+        nxDismissAdblockNotices();
         if (CleanupState.applied) cleanupInjectedStyle();
     });
     CleanupState.observer.observe(document.body, { childList: true, subtree: true });

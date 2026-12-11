@@ -450,6 +450,235 @@ function cleanupCss(site) {
     return lines.join('\n');
 }
 
+/* ------------------------------------------------------------------ 反拦截弹窗（原生关闭） */
+
+/* 用户口径（v1.0.18）：只关「Disable your Adblocker and double your download speed」这一个
+ * 视觉弹窗，而且必须走**它自己的关闭动作**（原生 ×）。旧做法把容器压成 display:none 之后，
+ * 站点同时挂上的遮罩与 body 滚动锁还留着，页面滚不动。
+ *
+ * 审查 F3 之后的收紧口径（宁可不动，也不猜）：
+ *   ① 只认**站方 modal 外壳**：role="dialog" / <dialog> / aria-modal="true" / 类名含
+ *      modal|dialog|popup / 站方 data-e2eid 或 id 带 adblock。作者描述、正文段落里
+ *      无论是否出现这句文案都不进候选——**正文子串一律不认**。
+ *   ② 判定用**标题全文相等**：外壳里所有 h1-h6 / [role="heading"] 的文本按 DOM 顺序拼起来，
+ *      归一化后与站方整句逐字相等（标题被拆成多行 / 多个节点也成立），不做 includes。
+ *   ③ 关闭控件必须是**该外壳内部**唯一一个可见的原生关闭控件。0 个或 >1 个都算歧义，
+ *      直接退出（不猜哪一个）。
+ *   ④ 永不代点「Allow ads」、购买、会员、试用一类动作（文案与落点双重排除）。
+ *   ⑤ 关闭后**不改 html/body 的 overflow / position**：遮罩与滚动锁必须由站方自己的关闭流程
+ *      解除；本模块没有「这层锁属于这个弹窗」的证据就不动它。
+ *   ⑥ 焦点只在「关闭前焦点在弹窗之外、且节点仍挂在文档上」时还原，永不把焦点送回弹窗内部。
+ *   ⑦ 找不到唯一关闭控件时**什么都不做**：不打标记、不隐藏、不解锁，留给用户自己点。
+ * 弹窗每次重新挂出都是新节点，因此会再关一次（按节点记录，不按文案去重）。 */
+const NX_ADBLOCK_NOTICE_TEXT = 'Disable your Adblocker and double your download speed';
+const NX_ADBLOCK_NOTICE_NORM = NX_ADBLOCK_NOTICE_TEXT
+    .replace(/[’']/g, "'").replace(/\s+/g, ' ').trim().toLowerCase();
+const NX_ADBLOCK_SHELL_SELECTOR = [
+    '[role="dialog"]',
+    'dialog',
+    '[aria-modal="true"]',
+    '[class*="modal" i]',
+    '[class*="dialog" i]',
+    '[class*="popup" i]',
+    '[data-e2eid*="adblock" i]',
+    '[id*="adBlock" i]',
+    '[id*="adblock" i]',
+].join(',');
+const NX_ADBLOCK_HEADING_SELECTOR = 'h1, h2, h3, h4, h5, h6, [role="heading"]';
+const NX_ADBLOCK_ACTION_DENY = /(allow|ads?\b|advert|buy|purchase|premium|trial|upgrade|subscribe|donate)/i;
+const NX_ADBLOCK_CLOSE_SELECTOR = [
+    'button[aria-label*="close" i]',
+    'button[title*="close" i]',
+    '[data-e2eid*="close" i]',
+    'button[class*="close" i]',
+    'button[class*="dismiss" i]',
+].join(',');
+/* 关闭词的整词表（英/中）：引擎会把 `aria-label="Close"` 翻成「关闭」，
+ * 站点上也有直接写「关闭」的按钮，还有只靠 `<i class="material-icons">close</i>` 字形表达的 X。
+ * 因此判定不能只看英文子串——三路都认，且必须是**整词相等**，不做子串匹配。 */
+const NX_ADBLOCK_CLOSE_WORDS = /^(?:close|dismiss|关闭|关闭弹窗|关闭对话框|关闭窗口|×|✕|x)$/i;
+
+/* 标题全文：外壳内所有标题节点的文本按 DOM 顺序拼接（标题被拆行也成立）。 */
+function nxShellHeadingText(shell) {
+    if (!shell || !shell.querySelectorAll) return '';
+    let nodes = [];
+    try { nodes = shell.querySelectorAll(NX_ADBLOCK_HEADING_SELECTOR); } catch (e) { nodes = []; }
+    let text = '';
+    for (const n of nodes) text += ' ' + (n.textContent || '');
+    return text.replace(/[’']/g, "'").replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+/* 可见性判定（F3 收尾）：优先用**可靠的 computed style + 祖先隐藏 + disabled**，
+ * 只有在文档确实有布局（真实浏览器）时才用零尺寸判空；jsdom 这类没有布局的环境
+ * （<body> 的 boundingRect 恒为 0×0）退回纯样式/属性判定，保证测试能力不丢。 */
+function nxHasLayout() {
+    const body = document.body;
+    if (!body || typeof body.getBoundingClientRect !== 'function') return false;
+    let r = null;
+    try { r = body.getBoundingClientRect(); } catch (e) { r = null; }
+    return !!(r && (r.width || r.height));
+}
+
+function nxLooksShown(el, shell) {
+    let node = el;
+    while (node && node !== shell.parentElement) {
+        if (node.nodeType === 1) {
+            if (node.hasAttribute && node.hasAttribute('hidden')) return false;
+            if (node.getAttribute && node.getAttribute('aria-hidden') === 'true') return false;
+            const view = node.ownerDocument && node.ownerDocument.defaultView;
+            let cs = null;
+            try { cs = view && view.getComputedStyle ? view.getComputedStyle(node) : null; } catch (e) { cs = null; }
+            if (cs) {
+                if (/^none$/i.test(String(cs.display || ''))) return false;
+                if (/^(hidden|collapse)$/i.test(String(cs.visibility || ''))) return false;
+                if (String(cs.opacity || '1') === '0') return false;
+                if (/^none$/i.test(String(cs.pointerEvents || ''))) return false;
+            }
+        }
+        node = node.parentElement;
+    }
+    if (el.disabled === true) return false;
+    if (el.getAttribute && el.getAttribute('aria-disabled') === 'true') return false;
+    if (nxHasLayout() && typeof el.getClientRects === 'function') {
+        let rects = null;
+        try { rects = el.getClientRects(); } catch (e) { rects = null; }
+        if (!rects || !rects.length) return false;          // 真实布局下确实不占位
+    }
+    return true;                                           // 无布局信息（jsdom）：样式层面没被隐藏就放行
+}
+
+/* 候选外壳：标题全文相等的 modal 外壳；嵌套时只留最外层（内层同样命中的不算第二个候选）。 */
+function nxAdblockShells() {
+    let found = [];
+    try { found = document.querySelectorAll(NX_ADBLOCK_SHELL_SELECTOR); } catch (e) { return []; }
+    const list = [];
+    for (const el of found) {
+        if (nxShellHeadingText(el) !== NX_ADBLOCK_NOTICE_NORM) continue;
+        if (cleanupInHardUgc(el)) continue;                // 作者正文 / 描述里的同形结构不进
+        list.push(el);
+    }
+    return list.filter(el => !list.some(other => other !== el && other.contains(el)));
+}
+
+/* 候选必须是**真实可用的关闭控件**（主审收口，窄口径）：
+ *   · 元素必须是 `<button>` 或 `role="button"`；站点也有拿 `<a>` 当关闭按钮的，见下一条；
+ *   · `<a>` 只允许**没有 href 属性**或**明确的 `#`**（`href=""` 会重载页面，同样算真实跳转）；
+ *     会员、购买、注册、站外落点一并排除，落点属性一个字节也不改；
+ *   · 位于**真实跳转锚点内**的控件（`role="button"` 放在 `<a href>` 里）同样排除；
+ *   · 表单关联按钮：用 DOM 归一的 `ctl.form`（覆盖 `<button form="id">`）判定，
+ *     只允许 `ctl.type === 'button'`——`ctl.type` 已经把「缺省 / 无效 type」归成 `submit`，
+ *     所以 `type="foo"` 这类无效值也不会被当成安全按钮；无表单关联时只排显式 `type="submit"`；
+ *   · `:disabled`（含 `<fieldset disabled>` 继承）与 `aria-disabled="true"` 排除。 */
+function nxCloseControlUsable(ctl) {
+    if (!ctl || ctl.nodeType !== 1) return false;
+    const tag = String(ctl.tagName || '').toUpperCase();
+    let role = '';
+    try { role = String(ctl.getAttribute('role') || '').toLowerCase(); } catch (e) { role = ''; }
+    if (tag === 'A') {
+        let has = false;
+        let href = '';
+        try {
+            has = ctl.hasAttribute('href');
+            href = String(ctl.getAttribute('href') || '').trim();
+        } catch (e) { has = false; href = ''; }
+        if (has && href !== '#') return false;            // 含 href=""（重载页面）与一切真实跳转
+    } else if (tag !== 'BUTTON' && role !== 'button') {
+        return false;                                     // 光有 aria-label / title / close 类名不算控件
+    }
+    /* 控件本身位于真实跳转锚点内：不点 */
+    let anchor = null;
+    try { anchor = ctl.closest('a[href]'); } catch (e) { anchor = null; }
+    if (anchor) {
+        let href = '';
+        try { href = String(anchor.getAttribute('href') || '').trim(); } catch (e) { href = ''; }
+        if (href !== '#') return false;
+    }
+    if (tag === 'BUTTON') {
+        let form = null;
+        try { form = ctl.form; } catch (e) { form = null; }   // 含 form="id" 关联；不是 closest('form')
+        if (form) {
+            if (String(ctl.type || '').toLowerCase() !== 'button') return false;
+        } else {
+            let rawType = '';
+            try { rawType = String(ctl.getAttribute('type') || '').toLowerCase(); } catch (e) { rawType = ''; }
+            if (rawType === 'submit') return false;           // 无表单关联：只排显式 submit
+        }
+    }
+    let disabled = false;
+    try { disabled = typeof ctl.matches === 'function' && ctl.matches(':disabled'); } catch (e) { disabled = false; }
+    if (disabled || ctl.disabled === true) return false;      // :disabled 覆盖 fieldset 继承
+    let ariaDisabled = '';
+    try { ariaDisabled = String(ctl.getAttribute('aria-disabled') || '').toLowerCase(); } catch (e) { ariaDisabled = ''; }
+    if (ariaDisabled === 'true') return false;
+    return true;
+}
+
+/* 外壳内部的唯一可见原生关闭控件；0 个或 >1 个都返回 null（歧义：退出）。
+ * 候选三路：① 结构选择器（类名 / data-e2eid / 英文 aria-label）② 可见文案、aria-label、
+ * title 是关闭整词（中英双态，覆盖被引擎翻译成「关闭」之后的状态）③ 图标字形 text 就是 close。
+ * 缺了 ②③ 的话，引擎一旦先把 aria-label 翻成中文，这一轮之后再也匹配不到控件——
+ * 这正是「先渲染标题、后插按钮」时永远关不掉的原因。三路之后还要过 nxCloseControlUsable：
+ * 只有真按钮 / role=button（或无跳转的关闭锚点）才算候选。 */
+function nxAdblockCloseControl(shell) {
+    let pool = [];
+    try {
+        pool = shell.querySelectorAll('button, [role="button"], [aria-label], [title], [class*="close" i], [class*="dismiss" i]');
+    } catch (e) { return null; }
+    const ok = [];
+    for (const ctl of pool) {
+        let structural = false;
+        try { structural = ctl.matches(NX_ADBLOCK_CLOSE_SELECTOR); } catch (e) { structural = false; }
+        const labels = [
+            nxCleanText(ctl),
+            ctl.getAttribute('aria-label') || '',
+            ctl.getAttribute('title') || '',
+        ].map(s => String(s).replace(/\s+/g, ' ').trim()).filter(Boolean);
+        let glyph = '';
+        try {
+            const icon = ctl.querySelector('i, [class*="material-icons"], [class*="material-symbols"]');
+            glyph = icon ? String(icon.textContent || '').trim() : '';
+        } catch (e) { glyph = ''; }
+        const worded = labels.some(l => NX_ADBLOCK_CLOSE_WORDS.test(l)) ||
+            NX_ADBLOCK_CLOSE_WORDS.test(glyph);
+        if (!structural && !worded) continue;
+        if (!nxCloseControlUsable(ctl)) continue;                        // 真按钮/role=button、无跳转、非 submit、非 disabled
+        if (!nxLooksShown(ctl, shell)) continue;
+        if (labels.some(l => NX_ADBLOCK_ACTION_DENY.test(l))) continue;   // 放行广告 / 购买一律不点
+        if (ok.indexOf(ctl) === -1) ok.push(ctl);
+    }
+    return ok.length === 1 ? ok[0] : null;
+}
+
+function nxDismissAdblockNotices() {
+    if (!CleanupState.enabled) return 0;
+    if (!CleanupState.site || CleanupState.site.id !== 'nexus') return 0;
+    /* 窗口已卸载（pagehide / 测试里 window.close 之后）：观察器回调可能再跑一次 */
+    let doc = null;
+    try { doc = typeof document !== 'undefined' ? document : null; } catch (e) { doc = null; }
+    if (!doc || !doc.body) return 0;
+    const shells = nxAdblockShells();
+    if (shells.length !== 1) return 0;                      // 0 个或 >1 个：不猜
+    const shell = shells[0];
+    if (CleanupState.dismissed.has(shell)) return 0;
+    const closer = nxAdblockCloseControl(shell);
+    if (!closer) {
+        /* 找不到唯一关闭控件（0 个或 >1 个候选）：**不动作、也不记账**。
+         * 站点常常先渲染标题、稍后才把关闭按钮插进来，或者把控件分两批挂载——
+         * 一旦在这里写进 dismissed，同一个 shell 之后长出按钮也永远不会复查。
+         * 因此只有「真的点到了」才记账（下面一行），其余情况留给下一批 DOM 变化复核。 */
+        return 0;
+    }
+    const active = doc.activeElement;
+    const focusInside = !!(active && shell.contains(active));
+    try { closer.click(); } catch (e) { return 0; }
+    CleanupState.dismissed.add(shell);
+    /* 焦点还原：只在「原本焦点在弹窗之外」且节点仍在文档上时做；永不送回弹窗内部。 */
+    if (!focusInside && active && active !== doc.body && doc.contains(active)) {
+        try { active.focus({ preventScroll: true }); } catch (e) { try { active.focus(); } catch (e2) { /* ignore */ } }
+    }
+    return 1;
+}
+
 /* ------------------------------------------------------------------ 广告净化 */
 
 const CleanupState = {
@@ -459,6 +688,7 @@ const CleanupState = {
     observer: null,
     style: null,
     touched: [],            // [{ el, attr, value }]：本模块写过、关闭时要还原的属性
+    dismissed: new WeakSet(), // 已处理过的反拦截提示节点（同一节点只关一次，不无限点）
     status: { ads: 'idle', reason: '' },
 };
 
@@ -527,8 +757,14 @@ function cleanupApply() {
     }
     cleanupInjectedStyle();
     const n = cleanupMarkNodes();
+    /* 反拦截弹窗单独走「原生关闭」，不并入 CSS 隐藏（见 nxDismissAdblockNotices 的边界说明） */
+    const dismissed = nxDismissAdblockNotices();
     CleanupState.applied = true;
-    CleanupState.status = { ads: 'on', reason: '已注入样式，标记 ' + n + ' 个广告位' };
+    CleanupState.status = {
+        ads: 'on',
+        reason: '已注入样式，标记 ' + n + ' 个广告位' +
+            (dismissed ? '，关闭 ' + dismissed + ' 个反拦截弹窗' : ''),
+    };
     return CleanupState.status;
 }
 
@@ -559,6 +795,8 @@ function cleanupStartObserver() {
         if (!CleanupState.enabled) return;
         // 广告位由 React 动态挂载：补打标记；站点重写 head 时把样式表补回
         cleanupMarkNodes();
+        // 反拦截弹窗若在站点脚本之后才挂出，这里补一次原生关闭
+        nxDismissAdblockNotices();
         if (CleanupState.applied) cleanupInjectedStyle();
     });
     CleanupState.observer.observe(document.body, { childList: true, subtree: true });
